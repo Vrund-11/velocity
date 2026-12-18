@@ -1,0 +1,17 @@
+# Secrets, keys, local env
+secrets/
+.env
+.env.*
+*.pem
+*.key
+
+# Build & test outputs
+bin/
+dist/
+coverage.out
+*.exe
+*.test
+
+# OS & editor artifacts
+.DS_Store
+Thumbs.db

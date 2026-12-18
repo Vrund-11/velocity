@@ -1,0 +1,939 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Velocity — Project Standing Dashboard (Step 0 Done)</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --surface-2: #f1f5f9;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #475569;
+      --accent: #1d4ed8;
+      --accent-soft: #eff6ff;
+      --ok: #15803d;
+      --ok-soft: #dcfce7;
+      --warn: #b45309;
+      --warn-soft: #fef3c7;
+      --pending: #64748b;
+      --pending-soft: #f1f5f9;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      --sans: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+
+    html[data-theme="dark"] {
+      --bg: #0b1120;
+      --surface: #111827;
+      --surface-2: #1e293b;
+      --border: #273449;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #60a5fa;
+      --accent-soft: #172554;
+      --ok: #4ade80;
+      --ok-soft: #052e16;
+      --warn: #fbbf24;
+      --warn-soft: #451a03;
+      --pending: #94a3b8;
+      --pending-soft: #1e293b;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      line-height: 1.5;
+      font-size: 14px;
+    }
+
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 10px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 15px;
+      letter-spacing: -0.01em;
+    }
+    .brand-tag {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      border: 1px solid var(--border);
+    }
+    .nav {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+    .nav a {
+      text-decoration: none;
+      color: var(--muted);
+      font-weight: 500;
+      font-size: 13px;
+      padding: 6px 10px;
+      border-radius: 6px;
+      border: 1px solid transparent;
+    }
+    .nav a:hover {
+      background: var(--surface-2);
+      color: var(--text);
+    }
+    .nav a.active {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border-color: var(--border);
+      font-weight: 600;
+    }
+    .theme-btn {
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 11px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .theme-btn:hover { border-color: var(--accent); }
+
+    .container {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 20px;
+      display: grid;
+      gap: 18px;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 18px;
+    }
+    .card-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    h1, h2, h3 { margin: 0; letter-spacing: -0.01em; }
+    h1 { font-size: 20px; }
+    h2 { font-size: 16px; }
+    h3 { font-size: 14px; }
+    .sub { color: var(--muted); font-size: 13px; margin: 4px 0 0; }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 12px;
+      margin-top: 14px;
+    }
+    .kpi {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px 14px;
+    }
+    .kpi-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .kpi-value {
+      font-size: 20px;
+      font-weight: 700;
+      margin-top: 4px;
+    }
+    .kpi-note {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+
+    .progress-wrap {
+      margin-top: 14px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px 14px;
+    }
+    .progress-meta {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      margin-bottom: 8px;
+    }
+    .progress-track {
+      display: grid;
+      grid-template-columns: repeat(11, 1fr);
+      gap: 4px;
+    }
+    .step-pip {
+      height: 24px;
+      border-radius: 4px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 11px;
+      font-weight: 700;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--muted);
+    }
+    .step-pip.done {
+      background: var(--ok-soft);
+      color: var(--ok);
+      border-color: var(--ok);
+    }
+    .step-pip.next {
+      background: var(--warn-soft);
+      color: var(--warn);
+      border-color: var(--warn);
+    }
+
+    .alert-warn {
+      margin-top: 12px;
+      background: var(--warn-soft);
+      color: var(--warn);
+      border: 1px solid var(--warn);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 13px;
+      font-weight: 500;
+    }
+
+    .badge {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+    .badge-ok { background: var(--ok-soft); color: var(--ok); }
+    .badge-warn { background: var(--warn-soft); color: var(--warn); }
+    .badge-pending { background: var(--pending-soft); color: var(--pending); border: 1px solid var(--border); }
+    .badge-accent { background: var(--accent-soft); color: var(--accent); }
+
+    .split-2 {
+      display: grid;
+      grid-template-columns: 1.55fr 1fr;
+      gap: 18px;
+      align-items: start;
+    }
+    @media (max-width: 920px) {
+      .split-2 { grid-template-columns: 1fr; }
+    }
+
+    .filters {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+    }
+    .filter-btn {
+      background: var(--surface-2);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 5px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .filter-btn.active {
+      background: var(--accent);
+      color: #ffffff;
+      border-color: var(--accent);
+    }
+    .search-input {
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 5px 10px;
+      font-size: 12px;
+      min-width: 170px;
+    }
+
+    .table-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+    th, td {
+      text-align: left;
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+    th {
+      background: var(--surface-2);
+      color: var(--muted);
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      font-weight: 700;
+    }
+    tr:last-child td { border-bottom: none; }
+    tr.cli-row { cursor: pointer; }
+    tr.cli-row:hover { background: var(--surface-2); }
+    tr.cli-row.selected { background: var(--accent-soft); }
+
+    code, pre {
+      font-family: var(--mono);
+      font-size: 12px;
+    }
+    code {
+      background: var(--surface-2);
+      padding: 1px 5px;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+    }
+    pre {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      overflow-x: auto;
+      margin: 8px 0 0;
+      line-height: 1.45;
+    }
+
+    .inspector {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px;
+    }
+    .inspector-kv {
+      display: grid;
+      gap: 8px;
+      margin-top: 10px;
+      font-size: 13px;
+    }
+    .kv-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      font-weight: 700;
+    }
+
+    .tree-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+      gap: 14px;
+    }
+    .link-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .doc-link {
+      color: var(--accent);
+      text-decoration: none;
+      font-weight: 500;
+    }
+    .doc-link:hover { text-decoration: underline; }
+    .muted { color: var(--muted); }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span>Velocity — Position Hub</span>
+      <span class="brand-tag">Step 0 Complete</span>
+    </div>
+    <nav class="nav" aria-label="Primary navigation">
+      <a href="index.html" class="active">Position Hub</a>
+      <a href="step-00-prerequisites.html">Step 0 Standing</a>
+      <a href="../intv/step-00-prerequisites.html">Step 0 Visual Q&amp;A</a>
+      <a href="../intv/index.html">Intv Hub</a>
+      <a href="../../docs/README.md">Docs Roadmap</a>
+      <button type="button" class="theme-btn" id="themeToggle">Dark Mode</button>
+    </nav>
+  </header>
+
+  <main class="container">
+    <section class="card">
+      <div class="card-header">
+        <div>
+          <h1>Current Project Standing</h1>
+          <p class="sub">Factual snapshot of workspace <code>c:\Users\vrund\OneDrive\Desktop\velocity\</code> &middot; Module target: <code>github.com/vrundupadhyay/payments</code></p>
+        </div>
+        <div class="link-list">
+          <a class="doc-link" href="step-00-prerequisites.html">Open Step 0 Audit &rarr;</a>
+          <a class="doc-link" href="../intv/step-00-prerequisites.html">Open Step 0 Visual Q&amp;A &rarr;</a>
+        </div>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi">
+          <div class="kpi-label">Step 0 Status</div>
+          <div class="kpi-value" style="color: var(--ok);">DONE</div>
+          <div class="kpi-note">16/16 checklist CLIs + <code>git</code> + <code>gh</code> verified; <code>.gitignore</code> &amp; <code>main</code> pushed</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Go Coding Steps Built</div>
+          <div class="kpi-value">0 / 10</div>
+          <div class="kpi-note">No <code>go.mod</code>, <code>cmd/*</code>, <code>internal/*</code>, <code>db/*</code>, or <code>docker-compose.yml</code> yet</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Host CLIs Verified</div>
+          <div class="kpi-value">18 / 18</div>
+          <div class="kpi-note"><code>go1.26.7</code> + <code>C:\Users\vrund\go\bin</code> on User <code>PATH</code></div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Next Action</div>
+          <div class="kpi-value" style="font-size: 16px; color: var(--warn);">Start Docker Desktop &rarr; Step 1</div>
+          <div class="kpi-note">Create <code>go.mod</code>, <code>docker-compose.yml</code>, <code>cmd/wallet</code> (<code>:8081</code>)</div>
+        </div>
+      </div>
+
+      <div class="progress-wrap">
+        <div class="progress-meta">
+          <span>Overall Build Progress: Step 0 Done &middot; 0 / 10 Coding Steps Built (1 / 11 Total Stages)</span>
+          <span class="muted">Next: Step 1 Skeleton</span>
+        </div>
+        <div class="progress-track" aria-label="Step progress">
+          <div class="step-pip done" title="Step 0: Prerequisites & Setup — Done">S0</div>
+          <div class="step-pip next" title="Step 1: Setup & Skeleton — Next">S1</div>
+          <div class="step-pip" title="Step 2: Double-Entry Ledger — Pending">S2</div>
+          <div class="step-pip" title="Step 3: sqlc, Config & Wallet API — Pending">S3</div>
+          <div class="step-pip" title="Step 4: Concurrency & Idempotency — Pending">S4</div>
+          <div class="step-pip" title="Step 5: Auth, gRPC & Gateway — Pending">S5</div>
+          <div class="step-pip" title="Step 6: Events, Outbox & Sagas — Pending">S6</div>
+          <div class="step-pip" title="Step 7: Observability — Pending">S7</div>
+          <div class="step-pip" title="Step 8: Testing, CI & Docker — Pending">S8</div>
+          <div class="step-pip" title="Step 9: Webhooks, FX, Risk & Reconcile — Pending">S9</div>
+          <div class="step-pip" title="Step 10: Security, Perf, K8s & Chaos — Pending">S10</div>
+        </div>
+      </div>
+
+      <div class="alert-warn">
+        <strong>Host Runtime Note:</strong> <code>docker</code> (<code>Docker Compose version v5.8.1</code>) is installed on <code>PATH</code>, but the <strong>Docker Desktop daemon is currently stopped</strong>. Start Docker Desktop before running Step 1 <code>docker compose up</code>.
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-header">
+        <div>
+          <h2>Verified Host CLI Inventory (18 Tools on Windows PATH)</h2>
+          <p class="sub">Click any row to inspect exact verify command, purpose, and Windows install source. User <code>PATH</code> includes <code>C:\Users\vrund\go\bin</code>.</p>
+        </div>
+        <div class="filters" role="group" aria-label="Filter CLI tools">
+          <button type="button" class="filter-btn active" data-filter="all">All 18</button>
+          <button type="button" class="filter-btn" data-filter="1-4">Step 1-4 Needed</button>
+          <button type="button" class="filter-btn" data-filter="5-7">Step 5-7 Needed</button>
+          <button type="button" class="filter-btn" data-filter="8-10">Step 8-10 Needed</button>
+          <input type="search" id="cliSearch" class="search-input" placeholder="Search tool or version..." aria-label="Search CLI tools">
+        </div>
+      </div>
+
+      <div class="split-2">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Tool</th>
+                <th>Verified Output / Version</th>
+                <th>Needed By</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody id="cliTableBody"></tbody>
+          </table>
+        </div>
+
+        <aside class="inspector" id="cliInspector" aria-live="polite">
+          <h3 id="insTitle">Select a tool row</h3>
+          <p class="sub" id="insSubtitle">Click any CLI tool on the left to inspect its verification command, role, and install source.</p>
+          <div class="inspector-kv" id="insDetails"></div>
+        </aside>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-header">
+        <div>
+          <h2>What Is Actually On Disk Right Now</h2>
+          <p class="sub">Repository initialized on branch <code>main</code> with remote <code>https://github.com/Vrund-11/velocity.git</code> (account <code>Vrund-11</code>).</p>
+        </div>
+        <span class="badge badge-ok">Git &amp; GitHub Connected</span>
+      </div>
+
+      <div class="tree-grid">
+        <div>
+          <h3>Present on Disk (Step 0)</h3>
+          <pre>velocity/
+├── .git/                        # branch: main -&gt; Vrund-11/velocity.git
+├── .gitignore                   # secrets/, .env*, *.pem, *.key, bin/, dist/, coverage.out, *.exe, *.test
+├── docs/
+│   ├── README.md                # Build guide &amp; 11-step roadmap
+│   ├── step-00-prerequisites-and-setup.md
+│   └── step-01..step-10-*.md    # Specs ready for Steps 1–10
+└── interactives/
+    ├── intv/                    # Step 0 visual Q&amp;A companion
+    └── position/                # This standing dashboard + Step 0 audit</pre>
+        </div>
+        <div>
+          <h3>Not Built Yet (Starts in Step 1+)</h3>
+          <pre>Planned directories &amp; manifests (0 / 10 built):
+├── go.mod                       # Step 1 (module github.com/vrundupadhyay/payments)
+├── docker-compose.yml           # Step 1 (PG17, Redis 8, NATS JetStream, ...)
+├── Makefile                     # Step 2 (migrate/sqlc/test targets)
+├── cmd/{wallet,gateway,auth,transfer,notification,webhook}/
+├── internal/                    # Step 1–10 service packages
+├── db/{migrations,queries}/     # Step 2–3 SQL + sqlc
+├── proto/ &amp; gen/                # Step 5 Buf gRPC contracts
+└── deploy/                      # Step 8–10 Dockerfiles, Helm, K8s</pre>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-header">
+        <div>
+          <h2>Step 0–10 Backlog &amp; Spec Links</h2>
+          <p class="sub">Only Step 0 is complete. Steps 1–10 link directly to their verified specification files in <code>docs/</code>.</p>
+        </div>
+        <span class="badge badge-accent">0 / 10 Coding Steps Built</span>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Step</th>
+              <th>Title &amp; Scope</th>
+              <th>Main Ports</th>
+              <th>Status</th>
+              <th>Existing Links</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Step 0</strong></td>
+              <td>Prerequisites, Tooling, <code>.gitignore</code>, Git <code>main</code> &amp; GitHub</td>
+              <td>&mdash;</td>
+              <td><span class="badge badge-ok">Done</span></td>
+              <td>
+                <a class="doc-link" href="step-00-prerequisites.html">Position Audit</a> &middot;
+                <a class="doc-link" href="../intv/step-00-prerequisites.html">Visual Q&amp;A</a> &middot;
+                <a class="doc-link" href="../../docs/step-00-prerequisites-and-setup.md">Spec</a>
+              </td>
+            </tr>
+            <tr>
+              <td><strong>Step 1</strong></td>
+              <td>Setup &amp; Skeleton (<code>go.mod</code>, Compose, <code>cmd/wallet</code> <code>/healthz</code>)</td>
+              <td><code>:8081</code></td>
+              <td><span class="badge badge-warn">Next (Pending)</span></td>
+              <td><a class="doc-link" href="../../docs/step-01-setup-and-skeleton.md">step-01-setup-and-skeleton.md</a></td>
+            </tr>
+            <tr>
+              <td><strong>Step 2</strong></td>
+              <td>Double-Entry Ledger &amp; Per-Service Postgres DBs</td>
+              <td><code>:5432</code></td>
+              <td><span class="badge badge-pending">Pending</span></td>
+              <td><a class="doc-link" href="../../docs/step-02-double-entry-ledger.md">step-02-double-entry-ledger.md</a></td>
+            </tr>
+            <tr>
+              <td><strong>Step 3</strong></td>
+              <td><code>sqlc</code>, Config, Structured Logs, Keyset Pagination &amp; Wallet API</td>
+              <td><code>:8081</code></td>
+              <td><span class="badge badge-pending">Pending</span></td>
+              <td><a class="doc-link" href="../../docs/step-03-sqlc-config-and-wallet-api.md">step-03-sqlc-config-and-wallet-api.md</a></td>
+            </tr>
+            <tr>
+              <td><strong>Step 4</strong></td>
+              <td>Concurrency, Lock Ordering, Retries &amp; Redis+PG Idempotency</td>
+              <td><code>:6379</code></td>
+              <td><span class="badge badge-pending">Pending</span></td>
+              <td><a class="doc-link" href="../../docs/step-04-concurrency-and-idempotency.md">step-04-concurrency-and-idempotency.md</a></td>
+            </tr>
+            <tr>
+              <td><strong>Step 5</strong></td>
+              <td>Argon2id + Ed25519 Auth, Buf gRPC &amp; API Gateway + Rate Limit</td>
+              <td><code>:8080</code>, <code>:8082</code>, <code>:9081</code></td>
+              <td><span class="badge badge-pending">Pending</span></td>
+              <td><a class="doc-link" href="../../docs/step-05-auth-grpc-and-gateway.md">step-05-auth-grpc-and-gateway.md</a></td>
+            </tr>
+            <tr>
+              <td><strong>Step 6</strong></td>
+              <td>NATS JetStream, Outbox, Hold/Capture Saga &amp; Notifications</td>
+              <td><code>:8083</code>, <code>:8084</code>, <code>:4222</code></td>
+              <td><span class="badge badge-pending">Pending</span></td>
+              <td><a class="doc-link" href="../../docs/step-06-events-outbox-sagas-notifications.md">step-06-events-outbox-sagas-notifications.md</a></td>
+            </tr>
+            <tr>
+              <td><strong>Step 7</strong></td>
+              <td>Observability (OpenTelemetry, Jaeger, Prometheus, Grafana)</td>
+              <td><code>:16686</code>, <code>:9090</code>, <code>:3000</code></td>
+              <td><span class="badge badge-pending">Pending</span></td>
+              <td><a class="doc-link" href="../../docs/step-07-observability.md">step-07-observability.md</a></td>
+            </tr>
+            <tr>
+              <td><strong>Step 8</strong></td>
+              <td>Testcontainers, <code>checkBooks</code> Invariant, Fuzzing, k6, Distroless &amp; CI</td>
+              <td>&mdash;</td>
+              <td><span class="badge badge-pending">Pending</span></td>
+              <td><a class="doc-link" href="../../docs/step-08-testing-ci-and-docker.md">step-08-testing-ci-and-docker.md</a></td>
+            </tr>
+            <tr>
+              <td><strong>Step 9</strong></td>
+              <td>SSRF-Safe Webhooks, 4+2 FX Ledger, Redis Risk Engine &amp; Reconcile</td>
+              <td><code>:8085</code></td>
+              <td><span class="badge badge-pending">Pending</span></td>
+              <td><a class="doc-link" href="../../docs/step-09-webhooks-fx-risk-and-reconciliation.md">step-09-webhooks-fx-risk-and-reconciliation.md</a></td>
+            </tr>
+            <tr>
+              <td><strong>Step 10</strong></td>
+              <td>mTLS (<code>devca</code>), RBAC, <code>pprof</code>, Bulkheads, Helm/kind &amp; Chaos</td>
+              <td><code>kind</code> + Toxiproxy</td>
+              <td><span class="badge badge-pending">Pending</span></td>
+              <td><a class="doc-link" href="../../docs/step-10-security-perf-k8s-and-chaos.md">step-10-security-perf-k8s-and-chaos.md</a></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      const STORAGE_KEY = 'velocity_theme';
+      const root = document.documentElement;
+      const toggleBtn = document.getElementById('themeToggle');
+
+      function applyTheme(theme) {
+        if (theme === 'dark') {
+          root.setAttribute('data-theme', 'dark');
+          toggleBtn.textContent = 'Light Mode';
+        } else {
+          root.removeAttribute('data-theme');
+          toggleBtn.textContent = 'Dark Mode';
+        }
+      }
+
+      try {
+        applyTheme(localStorage.getItem(STORAGE_KEY) || 'light');
+      } catch (_) {
+        applyTheme('light');
+      }
+
+      toggleBtn.addEventListener('click', function () {
+        const next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+        applyTheme(next);
+        try { localStorage.setItem(STORAGE_KEY, next); } catch (_) {}
+      });
+
+      const CLI_TOOLS = [
+        {
+          name: 'go',
+          version: 'go1.26.7 windows/amd64',
+          neededBy: 'Steps 1-10',
+          phase: '1-4',
+          status: 'Verified',
+          verifyCmd: 'go version',
+          purpose: 'Primary compiler, test runner, fuzz/bench toolchain, and Go 1.26 baseline across go.mod and Dockerfiles.',
+          installWin: 'winget install GoLang.Go --version 1.26.7'
+        },
+        {
+          name: 'git',
+          version: 'git version 2.52.0.windows.1',
+          neededBy: 'Steps 0-10',
+          phase: '1-4',
+          status: 'Verified',
+          verifyCmd: 'git --version',
+          purpose: 'Version control on main branch with atomic step-by-step commits.',
+          installWin: 'winget install Git.Git'
+        },
+        {
+          name: 'gh',
+          version: 'gh version 2.105.0 (account Vrund-11)',
+          neededBy: 'Steps 0-10',
+          phase: '1-4',
+          status: 'Verified',
+          verifyCmd: 'gh --version && gh auth status',
+          purpose: 'GitHub CLI connected to Vrund-11/velocity.git for repo/PR/Actions management.',
+          installWin: 'winget install GitHub.cli'
+        },
+        {
+          name: 'docker',
+          version: 'Docker Compose version v5.8.1 (daemon stopped)',
+          neededBy: 'Steps 1-10',
+          phase: '1-4',
+          status: 'Daemon Stopped',
+          verifyCmd: 'docker compose version',
+          purpose: 'Runs local Postgres 17, Redis 8, NATS JetStream, Mailpit, Jaeger, Prometheus, and Grafana.',
+          installWin: 'Docker Desktop (start Docker Desktop daemon before Step 1 docker compose up)'
+        },
+        {
+          name: 'make',
+          version: 'GNU Make 4.4.1',
+          neededBy: 'Steps 2-10',
+          phase: '1-4',
+          status: 'Verified',
+          verifyCmd: 'make --version',
+          purpose: 'Standard task runner for database migrations, sqlc codegen, buf lint/gen, and tests.',
+          installWin: 'winget install ezwinports.make'
+        },
+        {
+          name: 'migrate',
+          version: "golang-migrate (-tags 'postgres', v4.20.1; -version prints dev)",
+          neededBy: 'Steps 2-9',
+          phase: '1-4',
+          status: 'Verified',
+          verifyCmd: 'migrate -version',
+          purpose: 'Applies versioned SQL up/down migrations to per-service Postgres databases.',
+          installWin: "go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@latest"
+        },
+        {
+          name: 'sqlc',
+          version: 'v1.31.1',
+          neededBy: 'Steps 3-9',
+          phase: '1-4',
+          status: 'Verified',
+          verifyCmd: 'sqlc version',
+          purpose: 'Generates type-safe pgx Go code directly from SQL queries and schema migrations.',
+          installWin: 'go install github.com/sqlc-dev/sqlc/cmd/sqlc@latest'
+        },
+        {
+          name: 'buf',
+          version: '1.76.0',
+          neededBy: 'Steps 5-6',
+          phase: '5-7',
+          status: 'Verified',
+          verifyCmd: 'buf --version',
+          purpose: 'Lints protobuf contracts, checks breaking changes, and drives gRPC codegen.',
+          installWin: 'winget install bufbuild.buf'
+        },
+        {
+          name: 'protoc-gen-go',
+          version: 'v1.36.12',
+          neededBy: 'Steps 5-6',
+          phase: '5-7',
+          status: 'Verified',
+          verifyCmd: 'protoc-gen-go --version',
+          purpose: 'Protobuf Go struct generator invoked by buf generate into gen/.',
+          installWin: 'go install google.golang.org/protobuf/cmd/protoc-gen-go@latest'
+        },
+        {
+          name: 'protoc-gen-go-grpc',
+          version: '1.6.2',
+          neededBy: 'Steps 5-6',
+          phase: '5-7',
+          status: 'Verified',
+          verifyCmd: 'protoc-gen-go-grpc --version',
+          purpose: 'gRPC client/server stub generator for wallet/auth/transfer RPCs.',
+          installWin: 'go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@latest'
+        },
+        {
+          name: 'grpcurl',
+          version: 'v1.9.4',
+          neededBy: 'Steps 5-6',
+          phase: '5-7',
+          status: 'Verified',
+          verifyCmd: 'grpcurl -version',
+          purpose: 'CLI for invoking and verifying gRPC services via reflection during Step 5–6 labs.',
+          installWin: 'winget install fullstorydev.grpcurl'
+        },
+        {
+          name: 'staticcheck',
+          version: '2026.2.2 (0.8.2)',
+          neededBy: 'Steps 8, 10',
+          phase: '8-10',
+          status: 'Verified',
+          verifyCmd: 'staticcheck -version',
+          purpose: 'Static analysis linter for CI quality gates and subtle Go bug checks.',
+          installWin: 'go install honnef.co/go/tools/cmd/staticcheck@latest'
+        },
+        {
+          name: 'govulncheck',
+          version: 'v1.11.0',
+          neededBy: 'Step 10',
+          phase: '8-10',
+          status: 'Verified',
+          verifyCmd: 'govulncheck -version',
+          purpose: 'Call-graph-aware Go vulnerability scanner for Step 10 security audit.',
+          installWin: 'go install golang.org/x/vuln/cmd/govulncheck@latest'
+        },
+        {
+          name: 'k6',
+          version: 'v2.4.0',
+          neededBy: 'Steps 8, 10',
+          phase: '8-10',
+          status: 'Verified',
+          verifyCmd: 'k6 version',
+          purpose: 'Load generator for transfer throughput, p99 latency, and chaos resilience tests.',
+          installWin: 'winget install GrafanaLabs.k6'
+        },
+        {
+          name: 'kind',
+          version: 'v0.33.0',
+          neededBy: 'Step 10',
+          phase: '8-10',
+          status: 'Verified',
+          verifyCmd: 'kind version',
+          purpose: 'Local Kubernetes cluster in Docker for Step 10 Helm deployments & chaos tests.',
+          installWin: 'winget install Kubernetes.kind'
+        },
+        {
+          name: 'kubectl',
+          version: 'Client Version v1.36.1',
+          neededBy: 'Step 10',
+          phase: '8-10',
+          status: 'Verified',
+          verifyCmd: 'kubectl version --client',
+          purpose: 'Kubernetes CLI to inspect pods, rollout status, logs, and port-forwards in kind.',
+          installWin: 'Docker Desktop / winget install Kubernetes.kubectl'
+        },
+        {
+          name: 'helm',
+          version: 'v4.3.3',
+          neededBy: 'Step 10',
+          phase: '8-10',
+          status: 'Verified',
+          verifyCmd: 'helm version',
+          purpose: 'Templated Helm chart deployment for all microservices and infra in Step 10.',
+          installWin: 'winget install Helm.Helm'
+        },
+        {
+          name: 'benchstat',
+          version: 'C:\\Users\\vrund\\go\\bin\\benchstat.exe',
+          neededBy: 'Step 10',
+          phase: '8-10',
+          status: 'Verified',
+          verifyCmd: 'where.exe benchstat',
+          purpose: 'Statistical comparison of Go b.Loop microbenchmarks before/after optimization.',
+          installWin: 'go install golang.org/x/perf/cmd/benchstat@latest'
+        }
+      ];
+
+      let activeFilter = 'all';
+      let searchTerm = '';
+      let selectedName = 'go';
+
+      const tbody = document.getElementById('cliTableBody');
+      const insTitle = document.getElementById('insTitle');
+      const insSubtitle = document.getElementById('insSubtitle');
+      const insDetails = document.getElementById('insDetails');
+      const searchInput = document.getElementById('cliSearch');
+      const filterBtns = document.querySelectorAll('.filter-btn');
+
+      function renderInspector(tool) {
+        if (!tool) return;
+        selectedName = tool.name;
+        insTitle.textContent = tool.name;
+        insSubtitle.textContent = tool.version;
+        insDetails.innerHTML =
+          '<div><div class="kv-label">Needed By</div><div>' + tool.neededBy + '</div></div>' +
+          '<div><div class="kv-label">Verify Command</div><pre>' + escapeHtml(tool.verifyCmd) + '</pre></div>' +
+          '<div><div class="kv-label">Role in Velocity</div><div>' + escapeHtml(tool.purpose) + '</div></div>' +
+          '<div><div class="kv-label">Windows Install Source</div><pre>' + escapeHtml(tool.installWin) + '</pre></div>';
+      }
+
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;');
+      }
+
+      function renderTable() {
+        const filtered = CLI_TOOLS.filter(function (t) {
+          const matchesFilter = activeFilter === 'all' || t.phase === activeFilter;
+          const q = searchTerm.trim().toLowerCase();
+          const matchesSearch = !q ||
+            t.name.toLowerCase().includes(q) ||
+            t.version.toLowerCase().includes(q) ||
+            t.neededBy.toLowerCase().includes(q);
+          return matchesFilter && matchesSearch;
+        });
+
+        tbody.innerHTML = '';
+        if (filtered.length === 0) {
+          const tr = document.createElement('tr');
+          tr.innerHTML = '<td colspan="4" class="muted">No CLI tools match this filter.</td>';
+          tbody.appendChild(tr);
+          return;
+        }
+
+        let selectedInView = filtered.find(function (t) { return t.name === selectedName; });
+        if (!selectedInView) {
+          selectedInView = filtered[0];
+          selectedName = selectedInView.name;
+        }
+        renderInspector(selectedInView);
+
+        filtered.forEach(function (tool) {
+          const tr = document.createElement('tr');
+          tr.className = 'cli-row' + (tool.name === selectedName ? ' selected' : '');
+          const badgeClass = tool.status === 'Verified' ? 'badge-ok' : 'badge-warn';
+          tr.innerHTML =
+            '<td><code>' + escapeHtml(tool.name) + '</code></td>' +
+            '<td>' + escapeHtml(tool.version) + '</td>' +
+            '<td>' + escapeHtml(tool.neededBy) + '</td>' +
+            '<td><span class="badge ' + badgeClass + '">' + escapeHtml(tool.status) + '</span></td>';
+          tr.addEventListener('click', function () {
+            selectedName = tool.name;
+            renderTable();
+          });
+          tbody.appendChild(tr);
+        });
+      }
+
+      filterBtns.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          filterBtns.forEach(function (b) { b.classList.remove('active'); });
+          btn.classList.add('active');
+          activeFilter = btn.getAttribute('data-filter');
+          renderTable();
+        });
+      });
+
+      searchInput.addEventListener('input', function () {
+        searchTerm = searchInput.value;
+        renderTable();
+      });
+
+      renderTable();
+    })();
+  </script>
+</body>
+</html>

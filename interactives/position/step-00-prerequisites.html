@@ -1,0 +1,674 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Velocity — Step 0 Standing &amp; Audit</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --surface-2: #f1f5f9;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #475569;
+      --accent: #1d4ed8;
+      --accent-soft: #eff6ff;
+      --ok: #15803d;
+      --ok-soft: #dcfce7;
+      --warn: #b45309;
+      --warn-soft: #fef3c7;
+      --pending: #64748b;
+      --pending-soft: #f1f5f9;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      --sans: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+
+    html[data-theme="dark"] {
+      --bg: #0b1120;
+      --surface: #111827;
+      --surface-2: #1e293b;
+      --border: #273449;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #60a5fa;
+      --accent-soft: #172554;
+      --ok: #4ade80;
+      --ok-soft: #052e16;
+      --warn: #fbbf24;
+      --warn-soft: #451a03;
+      --pending: #94a3b8;
+      --pending-soft: #1e293b;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      line-height: 1.5;
+      font-size: 14px;
+    }
+
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 10px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 15px;
+      letter-spacing: -0.01em;
+    }
+    .brand-tag {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--ok-soft);
+      color: var(--ok);
+      border: 1px solid var(--ok);
+    }
+    .nav {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+    .nav a {
+      text-decoration: none;
+      color: var(--muted);
+      font-weight: 500;
+      font-size: 13px;
+      padding: 6px 10px;
+      border-radius: 6px;
+      border: 1px solid transparent;
+    }
+    .nav a:hover {
+      background: var(--surface-2);
+      color: var(--text);
+    }
+    .nav a.active {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border-color: var(--border);
+      font-weight: 600;
+    }
+    .theme-btn {
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 11px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .theme-btn:hover { border-color: var(--accent); }
+
+    .container {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 20px;
+      display: grid;
+      gap: 18px;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 18px;
+    }
+    .card-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    h1, h2, h3 { margin: 0; letter-spacing: -0.01em; }
+    h1 { font-size: 20px; }
+    h2 { font-size: 16px; }
+    h3 { font-size: 14px; }
+    .sub { color: var(--muted); font-size: 13px; margin: 4px 0 0; }
+
+    .dim-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 14px;
+    }
+    .dim-box {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px;
+    }
+    .dim-num {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--accent);
+      margin-bottom: 4px;
+    }
+    .dim-box ul {
+      margin: 8px 0 0;
+      padding-left: 18px;
+    }
+    .dim-box li { margin-bottom: 5px; }
+
+    .badge {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+    .badge-ok { background: var(--ok-soft); color: var(--ok); }
+    .badge-warn { background: var(--warn-soft); color: var(--warn); }
+    .badge-pending { background: var(--pending-soft); color: var(--pending); border: 1px solid var(--border); }
+    .badge-accent { background: var(--accent-soft); color: var(--accent); }
+
+    code, pre {
+      font-family: var(--mono);
+      font-size: 12px;
+    }
+    code {
+      background: var(--surface);
+      padding: 1px 5px;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+    }
+    pre {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      overflow-x: auto;
+      margin: 8px 0 0;
+      line-height: 1.45;
+    }
+
+    .arch-layout {
+      display: grid;
+      grid-template-columns: 1.5fr 1fr;
+      gap: 16px;
+      align-items: start;
+    }
+    @media (max-width: 920px) {
+      .arch-layout { grid-template-columns: 1fr; }
+    }
+    .arch-section-label {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      margin: 10px 0 6px;
+    }
+    .node-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 8px;
+    }
+    .node-btn {
+      text-align: left;
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      cursor: pointer;
+      display: grid;
+      gap: 4px;
+    }
+    .node-btn:hover { border-color: var(--accent); }
+    .node-btn.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+    }
+    .node-title {
+      font-weight: 700;
+      font-size: 13px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+    }
+    .node-port {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .inspector {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px;
+      display: grid;
+      gap: 10px;
+    }
+    .kv-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      font-weight: 700;
+    }
+
+    .table-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+    th, td {
+      text-align: left;
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+    th {
+      background: var(--surface-2);
+      color: var(--muted);
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      font-weight: 700;
+    }
+    tr:last-child td { border-bottom: none; }
+
+    .doc-link {
+      color: var(--accent);
+      text-decoration: none;
+      font-weight: 500;
+    }
+    .doc-link:hover { text-decoration: underline; }
+    .muted { color: var(--muted); }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span>Velocity — Step 0 Standing</span>
+      <span class="brand-tag">Step 0 Done</span>
+    </div>
+    <nav class="nav" aria-label="Primary navigation">
+      <a href="index.html">Position Hub</a>
+      <a href="step-00-prerequisites.html" class="active">Step 0 Standing</a>
+      <a href="../intv/step-00-prerequisites.html">Step 0 Visual Q&amp;A</a>
+      <a href="../intv/index.html">Intv Hub</a>
+      <a href="../../docs/README.md">Docs Roadmap</a>
+      <button type="button" class="theme-btn" id="themeToggle">Dark Mode</button>
+    </nav>
+  </header>
+
+  <main class="container">
+    <section class="card">
+      <div class="card-header">
+        <div>
+          <h1>Step 0: Prerequisites, Tooling &amp; Repo Layout — Completed Audit</h1>
+          <p class="sub">Spec: <a class="doc-link" href="../../docs/step-00-prerequisites-and-setup.md">docs/step-00-prerequisites-and-setup.md</a> &middot; Coding Progress: <strong>0 / 10</strong> Go steps built yet</p>
+        </div>
+        <span class="badge badge-ok">18 Host CLIs + Git + .gitignore Verified</span>
+      </div>
+
+      <div class="dim-grid">
+        <article class="dim-box">
+          <div class="dim-num">1 &middot; What We Built in Step 0</div>
+          <h3>Tooling Baseline &amp; Repo Foundation</h3>
+          <ul>
+            <li>Verified <strong>18 CLIs</strong> on Windows <code>PATH</code> (all 16 Step 0–10 project CLIs plus <code>git 2.52.0</code> and <code>gh 2.105.0</code>), anchored by <code>go1.26.7 windows/amd64</code>.</li>
+            <li>Configured <code>C:\Users\vrund\go\bin</code> on User <code>PATH</code> for Go-installed binaries (<code>migrate</code>, <code>sqlc</code>, <code>protoc-gen-go</code>, <code>protoc-gen-go-grpc</code>, <code>staticcheck</code>, <code>govulncheck</code>, <code>benchstat</code>).</li>
+            <li>Created <code>.gitignore</code> excluding <code>secrets/</code>, <code>.env</code>, <code>.env.*</code>, <code>*.pem</code>, <code>*.key</code>, <code>bin/</code>, <code>dist/</code>, <code>coverage.out</code>, <code>*.exe</code>, <code>*.test</code>, <code>.DS_Store</code>, <code>Thumbs.db</code>.</li>
+            <li>Initialized Git on <code>main</code> at <code>c:\Users\vrund\OneDrive\Desktop\velocity\</code> and connected GitHub remote <code>https://github.com/Vrund-11/velocity.git</code> (<code>Vrund-11</code>).</li>
+          </ul>
+        </article>
+
+        <article class="dim-box">
+          <div class="dim-num">2 &middot; What I Can Do Right Now</div>
+          <h3>Executable Capabilities Today</h3>
+          <ul>
+            <li>Compile and test Go <code>1.26.7</code> code locally (including Go <code>1.22+</code> method-based <code>net/http.ServeMux</code> patterns and Go <code>1.24+</code> <code>testing.B.Loop</code>).</li>
+            <li>Run <code>sqlc</code> (<code>v1.31.1</code>), <code>buf</code> (<code>1.76.0</code>) + protobuf plugins, <code>staticcheck</code> (<code>2026.2.2</code>), <code>govulncheck</code> (<code>v1.11.0</code>), and <code>benchstat</code> without container fallbacks.</li>
+            <li>Manage Git commits, branches, and GitHub PRs/issues via <code>gh</code> (<code>2.105.0</code>) on <code>Vrund-11/velocity</code>.</li>
+            <li><strong>Gated by Docker Desktop:</strong> Once Docker Desktop daemon starts, run <code>docker compose up</code> (<code>v5.8.1</code>) to launch Postgres 17, Redis 8, NATS JetStream, and later <code>kind</code> (<code>v0.33.0</code>) / <code>kubectl</code> (<code>v1.36.1</code>) / <code>helm</code> (<code>v4.3.3</code>).</li>
+          </ul>
+        </article>
+
+        <article class="dim-box">
+          <div class="dim-num">3 &middot; What Is Remaining Next</div>
+          <h3>Step 1 Immediate Queue (0 / 10 Built)</h3>
+          <ul>
+            <li><strong>Start Docker Desktop daemon</strong> so <code>docker info</code> succeeds.</li>
+            <li>Initialize root <code>go.mod</code> (<code>github.com/vrundupadhyay/payments</code>, <code>go 1.26</code>).</li>
+            <li>Create <code>docker-compose.yml</code> with PostgreSQL 17 (<code>:5432</code>), Redis 8 (<code>:6379</code>), and NATS JetStream (<code>:4222</code>, <code>:8222</code>).</li>
+            <li>Build <code>cmd/wallet</code> skeleton on HTTP <code>:8081</code> with <code>GET /healthz</code> and graceful shutdown on <code>SIGINT</code>/<code>SIGTERM</code>.</li>
+          </ul>
+        </article>
+
+        <article class="dim-box">
+          <div class="dim-num">4 &middot; Why Step 0 Decisions Matter</div>
+          <h3>Architectural &amp; Hygiene Reasoning</h3>
+          <ul>
+            <li><strong>Go 1.26 Alignment:</strong> Locking <code>1.26</code> across local toolchain, <code>go.mod</code>, CI, and <code>golang:1.26-alpine</code> Dockerfiles prevents compiler-feature drift between laptop tests and Step 8 distroless images.</li>
+            <li><strong>Single Root Layout:</strong> Initializing at <code>velocity/</code> instead of nesting <code>velocity/payments/</code> keeps <code>docs/</code>, <code>interactives/</code>, <code>cmd/</code>, <code>db/</code>, and <code>proto/</code> under one atomic commit history.</li>
+            <li><strong><code>C:\Users\vrund\go\bin</code> on PATH:</strong> Prevents silent <code>go install</code> confusion where installs succeed while shell invocations fail with command-not-found.</li>
+            <li><strong><code>Break-It</code> Error Literacy:</strong> Separating missing-<code>PATH</code> errors from stopped Docker daemon pipe/socket errors eliminates false debugging detours in Steps 1–10.</li>
+          </ul>
+        </article>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-header">
+        <div>
+          <h2>5 &middot; How Components Connect — Target 6-Service &amp; Infra Map (Planned Steps 1–10)</h2>
+          <p class="sub">Interactive preview of every planned microservice and backing container from Step 0 specs. None of these services are built yet (<code>0 / 10</code>).</p>
+        </div>
+        <span class="badge badge-pending">Target Architecture Preview</span>
+      </div>
+
+      <div class="arch-layout">
+        <div>
+          <div class="arch-section-label">Microservices (cmd/*) &mdash; Planned</div>
+          <div class="node-grid" id="svcNodes"></div>
+
+          <div class="arch-section-label">Backing Infrastructure (docker-compose.yml) &mdash; Planned</div>
+          <div class="node-grid" id="infraNodes"></div>
+        </div>
+
+        <aside class="inspector" id="archInspector" aria-live="polite">
+          <div>
+            <span class="badge badge-pending" id="archStatus">Planned &mdash; Not Built Yet</span>
+            <h3 id="archTitle" style="margin-top: 6px;">Select a service or infra node</h3>
+          </div>
+          <div>
+            <div class="kv-label">Ports</div>
+            <div id="archPorts"></div>
+          </div>
+          <div>
+            <div class="kv-label">Introduced In</div>
+            <div id="archStep"></div>
+          </div>
+          <div>
+            <div class="kv-label">Data / Stream Ownership</div>
+            <div id="archData"></div>
+          </div>
+          <div>
+            <div class="kv-label">Role in Architecture</div>
+            <div id="archRole"></div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="dim-grid">
+        <article class="dim-box">
+          <div class="dim-num">6 &middot; Verification &amp; Break-It Audit</div>
+          <h3>Quick Check &amp; Failure Mode Distinction</h3>
+          <ul>
+            <li><code>go version</code> &rarr; <code>go1.26.7 windows/amd64</code></li>
+            <li><code>docker compose version</code> &rarr; <code>Docker Compose version v5.8.1</code> (daemon stopped until Step 1 start)</li>
+            <li><code>git status</code> &rarr; initialized on <code>main</code> at <code>velocity/</code>, remote <code>Vrund-11/velocity.git</code></li>
+            <li><strong>Break-It 1 (PATH vs Daemon):</strong> Missing binary yields <code>not recognized</code> / <code>not found</code>; stopped Docker Desktop yields daemon pipe/socket error on <code>docker ps</code>.</li>
+            <li><strong>Break-It 2 (GOPATH/bin):</strong> Verified <code>C:\Users\vrund\go\bin</code> is present in User <code>PATH</code> so <code>migrate</code>, <code>sqlc</code>, <code>protoc-gen-*</code>, <code>staticcheck</code>, <code>govulncheck</code>, <code>benchstat</code> resolve cleanly.</li>
+          </ul>
+        </article>
+
+        <article class="dim-box">
+          <div class="dim-num">7 &middot; Files &amp; Config Reality Check</div>
+          <h3>Actual Workspace State</h3>
+          <div class="table-wrap" style="margin-top: 8px; background: var(--surface);">
+            <table>
+              <thead>
+                <tr>
+                  <th>Artifact</th>
+                  <th>State</th>
+                  <th>Detail</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>.gitignore</code></td>
+                  <td><span class="badge badge-ok">Present</span></td>
+                  <td>Excludes keys, <code>.env*</code>, <code>bin/</code>, <code>dist/</code>, <code>coverage.out</code>, <code>*.exe</code></td>
+                </tr>
+                <tr>
+                  <td><code>.git</code> (<code>main</code>)</td>
+                  <td><span class="badge badge-ok">Present</span></td>
+                  <td>Remote <code>https://github.com/Vrund-11/velocity.git</code></td>
+                </tr>
+                <tr>
+                  <td><code>docs/step-00..10</code></td>
+                  <td><span class="badge badge-ok">Present</span></td>
+                  <td>All 11 roadmap &amp; step specs ready</td>
+                </tr>
+                <tr>
+                  <td><code>go.mod</code>, <code>cmd/*</code>, <code>docker-compose.yml</code></td>
+                  <td><span class="badge badge-pending">Not Built</span></td>
+                  <td>Starts in Step 1 (<code>0 / 10</code> coding steps built)</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </article>
+
+        <article class="dim-box">
+          <div class="dim-num">8 &middot; Interview &amp; Milestone Readiness</div>
+          <h3>Next Practice &amp; Milestone Link</h3>
+          <ul>
+            <li><strong>Why lock Go 1.26 &amp; single root?</strong> Prevents language-feature drift and keeps proto/SQL/service commits atomic.</li>
+            <li><strong>Milestone 1 Target (Steps 1–4):</strong> Core money safety (integer cents, append-only ledger, lock ordering, atomic idempotency).</li>
+            <li><strong>Ready for Step 0 Q&amp;A:</strong> Practice the Break-It lab and Step 0 questions in <a class="doc-link" href="../intv/step-00-prerequisites.html">Step 0 Visual Q&amp;A</a>, or return to <a class="doc-link" href="index.html">Position Hub</a>.</li>
+          </ul>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      const STORAGE_KEY = 'velocity_theme';
+      const root = document.documentElement;
+      const toggleBtn = document.getElementById('themeToggle');
+
+      function applyTheme(theme) {
+        if (theme === 'dark') {
+          root.setAttribute('data-theme', 'dark');
+          toggleBtn.textContent = 'Light Mode';
+        } else {
+          root.removeAttribute('data-theme');
+          toggleBtn.textContent = 'Dark Mode';
+        }
+      }
+
+      try {
+        applyTheme(localStorage.getItem(STORAGE_KEY) || 'light');
+      } catch (_) {
+        applyTheme('light');
+      }
+
+      toggleBtn.addEventListener('click', function () {
+        const next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+        applyTheme(next);
+        try { localStorage.setItem(STORAGE_KEY, next); } catch (_) {}
+      });
+
+      const ARCH_NODES = [
+        {
+          id: 'gateway',
+          kind: 'svc',
+          name: 'gateway',
+          ports: 'HTTP :8080 (public) · Admin/Metrics :9080',
+          step: 'Step 5',
+          data: 'Stateless + Redis (:6379) for rate limiting',
+          role: 'Public edge API gateway, JWT validation, request routing to wallet/auth/transfer/webhook, rate limiting.'
+        },
+        {
+          id: 'wallet',
+          kind: 'svc',
+          name: 'wallet',
+          ports: 'HTTP :8081 (Steps 1–4) · gRPC :9081 · Metrics :9082',
+          step: 'Step 1 (first service)',
+          data: 'Postgres DB: wallet · Publishes NATS WALLET (wallet.events.>)',
+          role: 'Core double-entry ledger, accounts, balances, holds/captures, idempotency, and outbox publisher.'
+        },
+        {
+          id: 'auth',
+          kind: 'svc',
+          name: 'auth',
+          ports: 'HTTP :8082 · Metrics :8082',
+          step: 'Step 5',
+          data: 'Postgres DB: auth',
+          role: 'Argon2id password hashing, Ed25519 JWT signing, refresh token families & rotation.'
+        },
+        {
+          id: 'transfer',
+          kind: 'svc',
+          name: 'transfer',
+          ports: 'HTTP :8083 · Metrics :8083',
+          step: 'Step 6',
+          data: 'Postgres DB: transfer · Publishes NATS TRANSFER (transfer.events.>)',
+          role: 'Orchestrates multi-step hold/capture/compensate sagas across wallets and FX conversion.'
+        },
+        {
+          id: 'notification',
+          kind: 'svc',
+          name: 'notification',
+          ports: 'HTTP :8084 · Metrics :8084',
+          step: 'Step 6',
+          data: 'Postgres DB: notification · Consumes WALLET, TRANSFER',
+          role: 'Idempotent async consumer delivering transaction emails via Mailpit SMTP + DLQ handling.'
+        },
+        {
+          id: 'webhook',
+          kind: 'svc',
+          name: 'webhook',
+          ports: 'HTTP :8085 · Metrics :8085',
+          step: 'Step 9',
+          data: 'Postgres DB: webhook · Consumes WALLET, TRANSFER',
+          role: 'HMAC-signed merchant webhook delivery with SSRF IP-block defenses and backoff retries.'
+        },
+        {
+          id: 'postgres',
+          kind: 'infra',
+          name: 'PostgreSQL 17',
+          ports: ':5432',
+          step: 'Steps 1–2',
+          data: '5 isolated DBs: wallet, auth, transfer, notification, webhook',
+          role: 'Primary ACID store (postgres:17-alpine) enforcing double-entry ledger balance invariants.'
+        },
+        {
+          id: 'redis',
+          kind: 'infra',
+          name: 'Redis 8',
+          ports: ':6379',
+          step: 'Steps 1 / 4 / 5 / 9',
+          data: 'Idempotency fast-path, gateway rate limits, risk velocity windows',
+          role: 'Low-latency cache & sliding-window counters (redis:8-alpine) backed by PG correctness.'
+        },
+        {
+          id: 'nats',
+          kind: 'infra',
+          name: 'NATS JetStream',
+          ports: ':4222 (client) · :8222 (HTTP monitor)',
+          step: 'Steps 1 / 6',
+          data: 'Durable streams: WALLET and TRANSFER',
+          role: 'At-least-once durable event bus (nats:2.11-alpine) fed by transactional outbox workers.'
+        },
+        {
+          id: 'mailpit',
+          kind: 'infra',
+          name: 'Mailpit',
+          ports: ':1025 (SMTP) · :8025 (Web UI)',
+          step: 'Step 6',
+          data: 'Local SMTP capture',
+          role: 'Local SMTP sink (axllent/mailpit) to inspect notification emails without external mail servers.'
+        },
+        {
+          id: 'jaeger',
+          kind: 'infra',
+          name: 'Jaeger',
+          ports: ':4317 (OTLP gRPC) · :4318 (OTLP HTTP) · :16686 (UI)',
+          step: 'Step 7',
+          data: 'Distributed W3C spans across HTTP, gRPC, and NATS',
+          role: 'OpenTelemetry trace collector & UI (jaegertracing/all-in-one) for end-to-end request waterfalls.'
+        },
+        {
+          id: 'prom-graf',
+          kind: 'infra',
+          name: 'Prometheus & Grafana',
+          ports: 'Prometheus :9090 · Grafana :3000',
+          step: 'Step 7',
+          data: 'RED metrics + payment business metrics',
+          role: 'Metrics scraping and pre-provisioned latency, error-rate, and ledger dashboards.'
+        }
+      ];
+
+      let selectedId = 'wallet';
+      const svcContainer = document.getElementById('svcNodes');
+      const infraContainer = document.getElementById('infraNodes');
+      const archTitle = document.getElementById('archTitle');
+      const archPorts = document.getElementById('archPorts');
+      const archStep = document.getElementById('archStep');
+      const archData = document.getElementById('archData');
+      const archRole = document.getElementById('archRole');
+
+      function renderArch() {
+        svcContainer.innerHTML = '';
+        infraContainer.innerHTML = '';
+
+        ARCH_NODES.forEach(function (node) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'node-btn' + (node.id === selectedId ? ' active' : '');
+          btn.innerHTML =
+            '<span class="node-title"><span>' + node.name + '</span><span class="badge badge-pending">' + node.step + '</span></span>' +
+            '<span class="node-port">' + node.ports + '</span>';
+          btn.addEventListener('click', function () {
+            selectedId = node.id;
+            renderArch();
+          });
+
+          if (node.kind === 'svc') {
+            svcContainer.appendChild(btn);
+          } else {
+            infraContainer.appendChild(btn);
+          }
+        });
+
+        const current = ARCH_NODES.find(function (n) { return n.id === selectedId; }) || ARCH_NODES[0];
+        archTitle.textContent = current.name;
+        archPorts.innerHTML = '<code>' + current.ports + '</code>';
+        archStep.textContent = current.step + ' (Planned — not built yet)';
+        archData.textContent = current.data;
+        archRole.textContent = current.role;
+      }
+
+      renderArch();
+    })();
+  </script>
+</body>
+</html>
