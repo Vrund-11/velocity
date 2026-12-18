@@ -1,6 +1,6 @@
 # Step 10: Security Hardening, Performance, Kubernetes & Chaos Testing (Ep 21–24)
 
-**Interactive Companion:** Generated in `../interactives/intv/` and `../interactives/position/` after Step 10 completes.
+**Interactive Companion:** Added in `../interactives/interview/` and `../interactives/position/` (`.md`) after Step 10 completes.
 
 ## Goal
 Lock down service-to-service RPCs with mTLS and least-privilege Postgres roles, tune hotspots under 1M-row load, deploy all 6 microservices + backing infra to Kubernetes via Helm, and prove all 6 money safety promises survive live chaos fault injection.

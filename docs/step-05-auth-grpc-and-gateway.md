@@ -1,6 +1,6 @@
 # Step 5: Auth Service, gRPC Contracts & API Gateway (Ep 8–10)
 
-**Interactive Companion:** Generated in `../interactives/intv/` and `../interactives/position/` after Step 5 completes.
+**Interactive Companion:** Added in `../interactives/interview/` and `../interactives/position/` (`.md`) after Step 5 completes.
 
 ## Goal
 Split the monolith into cooperating microservices: add `auth` (Argon2id + Ed25519 JWTs + rotating refresh token families), expose `wallet` over gRPC with Buf contracts, and place one API `gateway` in front with Redis token-bucket rate limiting.

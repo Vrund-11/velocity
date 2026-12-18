@@ -1,6 +1,6 @@
 # Step 0: Prerequisites, Tooling & Repo Layout
 
-**Interactive Companions:** [Step 0 Visual Q&A](../interactives/intv/step-00-prerequisites.html) · [Step 0 Position](../interactives/position/step-00-prerequisites.html) · [Standing Dashboard](../interactives/position/index.html)
+**Companions:** [Step 0 Q&As](../interactives/interview/step-00-prerequisites.md) · [Step 0 Position](../interactives/position/step-00-prerequisites.md) · [Current Position](../interactives/position/README.md)
 
 ## Goal
 Verify local tools, lock down the repository root and Go toolchain version, and map every microservice, port, database, and NATS stream before writing Go code in Steps 1–10.
@@ -18,7 +18,7 @@ Verify local tools, lock down the repository root and Go toolchain version, and 
 ## Windows & Cross-Platform CLI Checklist
 
 Host status verified on this Windows workspace:
-- **Installed on PATH (16 / 16):** `go` (`go1.26.7`), `git` (`2.52.0`), `gh` (`2.105.0`), `docker` (`Compose v5.8.1`; note Docker Desktop daemon must be running for compose steps), `make` (`4.4.1`), `migrate` (`v4.20.1` `-tags 'postgres'`), `sqlc` (`v1.31.1`), `buf` (`1.76.0`), `protoc-gen-go` (`v1.36.12`), `protoc-gen-go-grpc` (`1.6.2`), `grpcurl` (`v1.9.4`), `staticcheck` (`2026.2.2`), `govulncheck` (`v1.11.0`), `k6` (`v2.4.0`), `kind` (`v0.33.0`), `kubectl` (`v1.36.1`), `helm` (`v4.3.3`), `benchstat`.
+- **Installed on PATH (18 / 18):** `go` (`go1.26.7`), `git` (`2.52.0`), `gh` (`2.105.0`), `docker` (`Compose v5.8.1`; note Docker Desktop daemon must be running for compose steps), `make` (`4.4.1`), `migrate` (`v4.20.1` `-tags 'postgres'`), `sqlc` (`v1.31.1`), `buf` (`1.76.0`), `protoc-gen-go` (`v1.36.12`), `protoc-gen-go-grpc` (`1.6.2`), `grpcurl` (`v1.9.4`), `staticcheck` (`2026.2.2`), `govulncheck` (`v1.11.0`), `k6` (`v2.4.0`), `kind` (`v0.33.0`), `kubectl` (`v1.36.1`), `helm` (`v4.3.3`), `benchstat`.
 
 | Tool | Needed By | Status on Host | Install (Windows `winget` / Go) | Install (macOS `brew` / Go) | Verify Command |
 |---|---|---|---|---|---|

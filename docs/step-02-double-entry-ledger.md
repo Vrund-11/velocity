@@ -1,6 +1,6 @@
 # Step 2: Double-Entry Ledger Schema & Migrations (PostgreSQL) (Ep 2)
 
-**Interactive Companion:** Generated in `../interactives/intv/` and `../interactives/position/` after Step 2 completes.
+**Interactive Companion:** Added in `../interactives/interview/` and `../interactives/position/` (`.md`) after Step 2 completes.
 
 ## Goal
 Give each microservice its own isolated PostgreSQL database and enforce double-entry accounting invariants inside the database itself so corrupted money rows are physically impossible.

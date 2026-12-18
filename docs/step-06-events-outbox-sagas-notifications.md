@@ -1,6 +1,6 @@
 # Step 6: NATS JetStream, Transactional Outbox, Transfer Sagas & Notifications (Ep 11–13)
 
-**Interactive Companion:** Generated in `../interactives/intv/` and `../interactives/position/` after Step 6 completes.
+**Interactive Companion:** Added in `../interactives/interview/` and `../interactives/position/` (`.md`) after Step 6 completes.
 
 ## Goal
 Decouple microservices via NATS JetStream events published from a transactional outbox, orchestrate multi-step transfers as resumable hold-capture sagas (`cmd/transfer`), and deliver idempotent emails with a dead-letter queue (`cmd/notification`) via Mailpit.

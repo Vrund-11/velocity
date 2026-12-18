@@ -7,15 +7,15 @@ A digital wallet and payments backend built in Go across 11 steps (`Step 0`–`S
 - **Step 0 (Tooling, Git & GitHub):** **Done** (`go1.26.7`, all CLI tools verified, `.gitignore` + `main` connected to `https://github.com/Vrund-11/velocity.git`).
 - **Go / Docker Code Built:** `0 / 10` coding steps built yet (update this counter as each coding step passes its Quick Check and Break-It Lab).
 - **Workspace Root:** `c:\Users\vrund\OneDrive\Desktop\velocity\`
-- **Learning Companions (created step-by-step as each step completes):**
-  - Project Standing & CLI Tracker: [interactives/position/index.html](../interactives/position/index.html) ([Step 0 Position](../interactives/position/step-00-prerequisites.html))
-  - Step 0 Visual Q&A Lab: [interactives/intv/step-00-prerequisites.html](../interactives/intv/step-00-prerequisites.html)
+- **Learning Companions (Markdown files added step-by-step as each step completes):**
+  - Project Standing & Progress: [interactives/position/README.md](../interactives/position/README.md) ([Step 0 Position](../interactives/position/step-00-prerequisites.md))
+  - Step 0 Interview Q&As: [interactives/interview/step-00-prerequisites.md](../interactives/interview/step-00-prerequisites.md)
 
 ## How to Learn & Build Simultaneously
 1. Review the step spec in `docs/` (`step-0N-*.md`) to lock in the goal and schema/design rules.
 2. Implement **one** step doc at a time and commit each passing step to GitHub.
 3. Run that file's **Quick Check** AND **Break-It Lab** to verify both normal flow and failure defenses.
-4. Generate & practice that step's visual Q&A HTML in `interactives/intv/` and update `interactives/position/` before moving on.
+4. Write short simple Q&As in `interactives/interview/` (`.md`) and update `interactives/position/` (`.md`) before moving on.
 5. Push clean step commits (`git commit` + `git push`) after every green verification.
 
 ## Step Map (24 Episodes → 11 Docs)
@@ -40,4 +40,4 @@ A digital wallet and payments backend built in Go across 11 steps (`Step 0`–`S
 - **Milestone 3 — Production & Scale (Steps 8–10):** Liveness vs readiness drain, distroless images, webhook SSRF defense, 4+2 FX entries, mTLS, pool bulkheads, chaos testing.
 
 ## Simple Study Rule
-Never skip straight to Step 10. Pause after **Milestone 1** and **Milestone 2** and clear every `Break-It` lab and `interactives/intv/` question without reading code.
+Never skip straight to Step 10. Pause after **Milestone 1** and **Milestone 2** and clear every `Break-It` lab and `interactives/interview/` Q&A without reading code.
