@@ -1,0 +1,6 @@
+BEGIN;
+
+ALTER TABLE outbox DROP COLUMN IF EXISTS trace_context;
+ALTER TABLE transfers DROP COLUMN IF EXISTS trace_context;
+
+COMMIT;

@@ -12,12 +12,13 @@ import (
 )
 
 type Outbox struct {
-	Seq         int64              `json:"seq"`
-	EventID     uuid.UUID          `json:"event_id"`
-	Subject     string             `json:"subject"`
-	Payload     []byte             `json:"payload"`
-	CreatedAt   time.Time          `json:"created_at"`
-	PublishedAt pgtype.Timestamptz `json:"published_at"`
+	Seq          int64              `json:"seq"`
+	EventID      uuid.UUID          `json:"event_id"`
+	Subject      string             `json:"subject"`
+	Payload      []byte             `json:"payload"`
+	CreatedAt    time.Time          `json:"created_at"`
+	PublishedAt  pgtype.Timestamptz `json:"published_at"`
+	TraceContext []byte             `json:"trace_context"`
 }
 
 type Transfer struct {
@@ -36,6 +37,7 @@ type Transfer struct {
 	FailureReason  pgtype.Text        `json:"failure_reason"`
 	CreatedAt      time.Time          `json:"created_at"`
 	UpdatedAt      time.Time          `json:"updated_at"`
+	TraceContext   []byte             `json:"trace_context"`
 }
 
 type TransferStep struct {

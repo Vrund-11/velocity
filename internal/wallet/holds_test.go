@@ -48,15 +48,15 @@ func TestHoldCaptureAndFrozenCompensationRelease(t *testing.T) {
 		t.Fatalf("alice balance after hold = %d, want 3000", balA.Balance)
 	}
 
-	// Verify holds system balance == -SUM(open holds)
+	// Verify holds system balance == -SUM(open holds) atomically in one snapshot
 	var holdsSysBal, openHoldsSum int64
 	if err := pool.QueryRow(ctx, `
-		SELECT ab.balance FROM account_balances ab
-		JOIN accounts a ON a.id = ab.account_id
-		WHERE a.name = 'holds' AND a.currency = 'USD' AND a.kind = 'system'`).Scan(&holdsSysBal); err != nil {
-		t.Fatal(err)
-	}
-	if err := pool.QueryRow(ctx, `SELECT COALESCE(SUM(amount),0)::bigint FROM holds WHERE status='held' AND currency='USD'`).Scan(&openHoldsSum); err != nil {
+		SELECT
+			(SELECT ab.balance FROM account_balances ab
+			 JOIN accounts a ON a.id = ab.account_id
+			 WHERE a.name = 'holds' AND a.currency = 'USD' AND a.kind = 'system'),
+			(SELECT COALESCE(SUM(amount),0)::bigint FROM holds WHERE status='held' AND currency='USD')
+	`).Scan(&holdsSysBal, &openHoldsSum); err != nil {
 		t.Fatal(err)
 	}
 	if -holdsSysBal != openHoldsSum {

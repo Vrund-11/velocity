@@ -17,10 +17,12 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/nats-io/nats.go/jetstream"
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 
 	"github.com/vrundupadhyay/payments/internal/notification/notifydb"
 	"github.com/vrundupadhyay/payments/internal/platform/events"
 	"github.com/vrundupadhyay/payments/internal/platform/natsx"
+	"github.com/vrundupadhyay/payments/internal/platform/telemetry"
 )
 
 const MaxDeliver = 5
@@ -37,8 +39,11 @@ type AuthClient struct {
 
 func NewAuthClient(baseURL string) *AuthClient {
 	return &AuthClient{
-		baseURL:    strings.TrimRight(baseURL, "/"),
-		httpClient: &http.Client{Timeout: 3 * time.Second},
+		baseURL: strings.TrimRight(baseURL, "/"),
+		httpClient: &http.Client{
+			Timeout:   3 * time.Second,
+			Transport: otelhttp.NewTransport(http.DefaultTransport),
+		},
 	}
 }
 
@@ -179,11 +184,16 @@ func (w *Worker) handleMsg(ctx context.Context, stream string, msg jetstream.Msg
 		delivered = meta.NumDelivered
 	}
 
-	err := w.ProcessPayload(ctx, msg.Subject(), msg.Data())
+	msgCtx := telemetry.ExtractHeaders(ctx, msg.Headers())
+	msgCtx, span := telemetry.Tracer("notification").Start(msgCtx, "notification.consume "+msg.Subject())
+	defer span.End()
+
+	err := w.ProcessPayload(msgCtx, msg.Subject(), msg.Data())
 	if err == nil {
 		_ = msg.Ack()
 		return
 	}
+	span.RecordError(err)
 
 	var pErr permanentErr
 	if errors.As(err, &pErr) || delivered >= MaxDeliver {
@@ -196,16 +206,17 @@ func (w *Worker) handleMsg(ctx context.Context, stream string, msg jetstream.Msg
 		if !json.Valid(payload) {
 			payload, _ = json.Marshal(map[string]string{"raw": string(payload)})
 		}
-		if _, dlqErr := w.queries.InsertDeadLetter(ctx, notifydb.InsertDeadLetterParams{
+		if _, dlqErr := w.queries.InsertDeadLetter(msgCtx, notifydb.InsertDeadLetterParams{
 			Stream:  stream,
 			Subject: msg.Subject(),
 			EventID: evID,
 			Payload: payload,
 			Error:   err.Error(),
 		}); dlqErr != nil {
-			w.logger.ErrorContext(ctx, "failed to store dead letter", "err", dlqErr)
+			w.logger.ErrorContext(msgCtx, "failed to store dead letter", "err", dlqErr)
 		}
-		w.logger.WarnContext(ctx, "routed poison/max-deliver event to dead_letters", "subject", msg.Subject(), "delivered", delivered, "err", err)
+		telemetry.RecordDeadLetter()
+		w.logger.WarnContext(msgCtx, "routed poison/max-deliver event to dead_letters", "subject", msg.Subject(), "delivered", delivered, "err", err)
 		_ = msg.Term()
 		return
 	}

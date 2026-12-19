@@ -15,18 +15,29 @@ import (
 	"github.com/nats-io/nats.go/jetstream"
 
 	"github.com/vrundupadhyay/payments/internal/platform/events"
+	"github.com/vrundupadhyay/payments/internal/platform/telemetry"
 )
 
-// AppendEventTx writes an event into the local service's outbox inside tx.
+// AppendEventTx writes an event into the local service's outbox inside tx, persisting trace context.
 func AppendEventTx(ctx context.Context, tx pgx.Tx, eventType string, aggregateID uuid.UUID, data any) (events.Envelope, error) {
-	env, payload, err := events.NewEnvelope(eventType, aggregateID, data)
+	env, _, err := events.NewEnvelope(eventType, aggregateID, data)
 	if err != nil {
 		return events.Envelope{}, err
 	}
+	tc := telemetry.InjectMap(ctx)
+	env.TraceContext = tc
+	payload, err := json.Marshal(env)
+	if err != nil {
+		return events.Envelope{}, err
+	}
+	var tcJSON []byte
+	if len(tc) > 0 {
+		tcJSON, _ = json.Marshal(tc)
+	}
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO outbox (event_id, subject, payload)
-		VALUES ($1, $2, $3)`,
-		env.ID, eventType, payload,
+		INSERT INTO outbox (event_id, subject, payload, trace_context)
+		VALUES ($1, $2, $3, $4)`,
+		env.ID, eventType, payload, tcJSON,
 	); err != nil {
 		return events.Envelope{}, fmt.Errorf("insert outbox: %w", err)
 	}
@@ -38,15 +49,21 @@ type Relay struct {
 	pool         *pgxpool.Pool
 	js           jetstream.JetStream
 	logger       *slog.Logger
+	service      string
 	pollInterval time.Duration
 	batchSize    int
 }
 
-func NewRelay(pool *pgxpool.Pool, js jetstream.JetStream, logger *slog.Logger) *Relay {
+func NewRelay(pool *pgxpool.Pool, js jetstream.JetStream, logger *slog.Logger, service ...string) *Relay {
+	svc := "unknown"
+	if len(service) > 0 && service[0] != "" {
+		svc = service[0]
+	}
 	return &Relay{
 		pool:         pool,
 		js:           js,
 		logger:       logger,
+		service:      svc,
 		pollInterval: 500 * time.Millisecond,
 		batchSize:    100,
 	}
@@ -129,14 +146,29 @@ func (r *Relay) drainUntilEmpty(ctx context.Context) {
 }
 
 type outboxRow struct {
-	seq     int64
-	eventID uuid.UUID
-	subject string
-	payload []byte
+	seq          int64
+	eventID      uuid.UUID
+	subject      string
+	payload      []byte
+	traceContext []byte
+}
+
+func (r *Relay) updateLagMetric(ctx context.Context) {
+	var pending int
+	var oldestAge float64
+	if err := r.pool.QueryRow(ctx, `
+		SELECT COUNT(*)::int,
+		       COALESCE(EXTRACT(EPOCH FROM now() - MIN(created_at)), 0)::float8
+		FROM outbox
+		WHERE published_at IS NULL`).Scan(&pending, &oldestAge); err == nil {
+		telemetry.RecordOutboxLag(r.service, pending, oldestAge)
+	}
 }
 
 // DrainOnce publishes up to batchSize unpublished outbox rows atomically via SKIP LOCKED.
 func (r *Relay) DrainOnce(ctx context.Context) (int, error) {
+	defer r.updateLagMetric(ctx)
+
 	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
 		return 0, err
@@ -144,7 +176,7 @@ func (r *Relay) DrainOnce(ctx context.Context) (int, error) {
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	rows, err := tx.Query(ctx, `
-		SELECT seq, event_id, subject, payload
+		SELECT seq, event_id, subject, payload, trace_context
 		FROM outbox
 		WHERE published_at IS NULL
 		ORDER BY seq ASC
@@ -159,7 +191,7 @@ func (r *Relay) DrainOnce(ctx context.Context) (int, error) {
 	var batch []outboxRow
 	for rows.Next() {
 		var item outboxRow
-		if err := rows.Scan(&item.seq, &item.eventID, &item.subject, &item.payload); err != nil {
+		if err := rows.Scan(&item.seq, &item.eventID, &item.subject, &item.payload, &item.traceContext); err != nil {
 			rows.Close()
 			return 0, err
 		}
@@ -180,17 +212,21 @@ func (r *Relay) DrainOnce(ctx context.Context) (int, error) {
 			Data:    item.payload,
 			Header:  nats.Header{},
 		}
-		// Extract optional trace_context if injected by telemetry hook (Step 7+)
-		var envCheck struct {
-			TraceContext map[string]string `json:"trace_context"`
-		}
-		if json.Unmarshal(item.payload, &envCheck) == nil {
-			for k, v := range envCheck.TraceContext {
-				msg.Header.Set(k, v)
+		msgCtx := telemetry.ExtractJSON(ctx, item.traceContext)
+		if len(item.traceContext) == 0 {
+			var envCheck struct {
+				TraceContext map[string]string `json:"trace_context"`
+			}
+			if json.Unmarshal(item.payload, &envCheck) == nil && len(envCheck.TraceContext) > 0 {
+				msgCtx = telemetry.ExtractMap(ctx, envCheck.TraceContext)
 			}
 		}
-		if _, err := r.js.PublishMsg(ctx, msg, jetstream.WithMsgID(item.eventID.String())); err != nil {
-			return 0, fmt.Errorf("publish %s (%s): %w", item.eventID, item.subject, err)
+		pubCtx, pubSpan := telemetry.Tracer("outbox").Start(msgCtx, "outbox.publish "+item.subject)
+		telemetry.InjectHeaders(pubCtx, msg.Header)
+		_, pubErr := r.js.PublishMsg(pubCtx, msg, jetstream.WithMsgID(item.eventID.String()))
+		pubSpan.End()
+		if pubErr != nil {
+			return 0, fmt.Errorf("publish %s (%s): %w", item.eventID, item.subject, pubErr)
 		}
 		seqs = append(seqs, item.seq)
 	}

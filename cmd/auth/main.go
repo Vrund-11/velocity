@@ -18,6 +18,7 @@ import (
 	"github.com/vrundupadhyay/payments/internal/platform/httpx"
 	"github.com/vrundupadhyay/payments/internal/platform/logging"
 	"github.com/vrundupadhyay/payments/internal/platform/postgres"
+	"github.com/vrundupadhyay/payments/internal/platform/telemetry"
 )
 
 func main() {
@@ -36,6 +37,7 @@ func main() {
 	l := config.New()
 	env := l.OneOf("APP_ENV", "dev", "dev", "prod")
 	addr := l.String("HTTP_ADDR", ":8082")
+	otelEndpoint := l.String("OTEL_EXPORTER_OTLP_ENDPOINT", "")
 	kid := l.String("JWT_KID", "dev-1")
 	var dsn, privSpec, pubSpec string
 	if env == "prod" {
@@ -67,6 +69,17 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	shutdownOTel, err := telemetry.Init(ctx, "auth", env, otelEndpoint)
+	if err != nil {
+		logger.Error("init telemetry", "err", err)
+		os.Exit(1)
+	}
+	defer func() {
+		tCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = shutdownOTel(tCtx)
+	}()
+
 	pool, err := postgres.NewPool(ctx, dsn, 20)
 	if err != nil {
 		logger.Error("connect auth postgres", "err", err)
@@ -90,11 +103,12 @@ func main() {
 		}
 		httpx.WriteJSON(w, http.StatusOK, map[string]string{"status": "ready"})
 	})
+	mux.Handle("GET /metrics", telemetry.MetricsHandler())
 	auth.NewHandler(svc, verifier, logger).Register(mux)
 
 	srv := &http.Server{
 		Addr:              addr,
-		Handler:           httpx.Chain(mux, logger),
+		Handler:           httpx.ChainObserved("auth", mux, logger),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 

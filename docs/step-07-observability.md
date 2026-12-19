@@ -1,6 +1,6 @@
 # Step 7: Observability (OpenTelemetry, Jaeger, Prometheus & Grafana) (Ep 14)
 
-**Interactive Companion:** Added in `../interactives/interview/` and `../interactives/position/` (`.md`) after Step 7 completes.
+**Interactive Companion:** [Step 7 Position](../interactives/position/step-07-observability.md) · [Step 7 Q&As](../interactives/interview/step-07-observability.md) · [Current Standing](../interactives/position/README.md)
 
 ## Goal
 Trace a single transfer across all 5 microservices—including asynchronous Postgres `transfers`/`outbox`, saga worker, and NATS hops—collect bounded-cardinality RED + business metrics in Prometheus, and visualize everything in a pre-provisioned Grafana dashboard.

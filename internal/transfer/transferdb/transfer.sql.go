@@ -64,7 +64,7 @@ WHERE id = (
     FOR UPDATE SKIP LOCKED
     LIMIT 1
 )
-RETURNING id, user_id, from_wallet_id, to_wallet_id, amount, currency, description, idempotency_key, state, version, next_attempt_at, lease_until, failure_reason, created_at, updated_at
+RETURNING id, user_id, from_wallet_id, to_wallet_id, amount, currency, description, idempotency_key, state, version, next_attempt_at, lease_until, failure_reason, created_at, updated_at, trace_context
 `
 
 func (q *Queries) ClaimDueTransfer(ctx context.Context) (Transfer, error) {
@@ -86,15 +86,16 @@ func (q *Queries) ClaimDueTransfer(ctx context.Context) (Transfer, error) {
 		&i.FailureReason,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.TraceContext,
 	)
 	return i, err
 }
 
 const createTransfer = `-- name: CreateTransfer :one
-INSERT INTO transfers (id, user_id, from_wallet_id, to_wallet_id, amount, currency, description, idempotency_key, state)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pending')
+INSERT INTO transfers (id, user_id, from_wallet_id, to_wallet_id, amount, currency, description, idempotency_key, state, trace_context)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pending', $9)
 ON CONFLICT (user_id, idempotency_key) DO NOTHING
-RETURNING id, user_id, from_wallet_id, to_wallet_id, amount, currency, description, idempotency_key, state, version, next_attempt_at, lease_until, failure_reason, created_at, updated_at
+RETURNING id, user_id, from_wallet_id, to_wallet_id, amount, currency, description, idempotency_key, state, version, next_attempt_at, lease_until, failure_reason, created_at, updated_at, trace_context
 `
 
 type CreateTransferParams struct {
@@ -106,6 +107,7 @@ type CreateTransferParams struct {
 	Currency       string    `json:"currency"`
 	Description    string    `json:"description"`
 	IdempotencyKey string    `json:"idempotency_key"`
+	TraceContext   []byte    `json:"trace_context"`
 }
 
 func (q *Queries) CreateTransfer(ctx context.Context, arg CreateTransferParams) (Transfer, error) {
@@ -118,6 +120,7 @@ func (q *Queries) CreateTransfer(ctx context.Context, arg CreateTransferParams) 
 		arg.Currency,
 		arg.Description,
 		arg.IdempotencyKey,
+		arg.TraceContext,
 	)
 	var i Transfer
 	err := row.Scan(
@@ -136,12 +139,13 @@ func (q *Queries) CreateTransfer(ctx context.Context, arg CreateTransferParams) 
 		&i.FailureReason,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.TraceContext,
 	)
 	return i, err
 }
 
 const getTransferByIDForUser = `-- name: GetTransferByIDForUser :one
-SELECT id, user_id, from_wallet_id, to_wallet_id, amount, currency, description, idempotency_key, state, version, next_attempt_at, lease_until, failure_reason, created_at, updated_at
+SELECT id, user_id, from_wallet_id, to_wallet_id, amount, currency, description, idempotency_key, state, version, next_attempt_at, lease_until, failure_reason, created_at, updated_at, trace_context
 FROM transfers
 WHERE id = $1 AND user_id = $2
 `
@@ -170,12 +174,13 @@ func (q *Queries) GetTransferByIDForUser(ctx context.Context, arg GetTransferByI
 		&i.FailureReason,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.TraceContext,
 	)
 	return i, err
 }
 
 const getTransferByUserAndKey = `-- name: GetTransferByUserAndKey :one
-SELECT id, user_id, from_wallet_id, to_wallet_id, amount, currency, description, idempotency_key, state, version, next_attempt_at, lease_until, failure_reason, created_at, updated_at
+SELECT id, user_id, from_wallet_id, to_wallet_id, amount, currency, description, idempotency_key, state, version, next_attempt_at, lease_until, failure_reason, created_at, updated_at, trace_context
 FROM transfers
 WHERE user_id = $1 AND idempotency_key = $2
 `
@@ -204,6 +209,7 @@ func (q *Queries) GetTransferByUserAndKey(ctx context.Context, arg GetTransferBy
 		&i.FailureReason,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.TraceContext,
 	)
 	return i, err
 }

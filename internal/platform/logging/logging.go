@@ -5,6 +5,8 @@ import (
 	"io"
 	"log/slog"
 	"os"
+
+	"go.opentelemetry.io/otel/trace"
 )
 
 type ctxKey string
@@ -50,10 +52,20 @@ func (h *ContextHandler) Handle(ctx context.Context, r slog.Record) error {
 	if id := RequestID(ctx); id != "" {
 		r.AddAttrs(slog.String("request_id", id))
 	}
-	if tid, _ := ctx.Value(traceIDKey).(string); tid != "" {
+	tid, _ := ctx.Value(traceIDKey).(string)
+	sid, _ := ctx.Value(spanIDKey).(string)
+	if sc := trace.SpanContextFromContext(ctx); sc.IsValid() {
+		if tid == "" {
+			tid = sc.TraceID().String()
+		}
+		if sid == "" {
+			sid = sc.SpanID().String()
+		}
+	}
+	if tid != "" {
 		r.AddAttrs(slog.String("trace_id", tid))
 	}
-	if sid, _ := ctx.Value(spanIDKey).(string); sid != "" {
+	if sid != "" {
 		r.AddAttrs(slog.String("span_id", sid))
 	}
 	return h.next.Handle(ctx, r)

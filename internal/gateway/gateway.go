@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"google.golang.org/grpc/metadata"
 
 	walletv1 "github.com/vrundupadhyay/payments/gen/wallet/v1"
@@ -80,6 +81,7 @@ func NewServer(authBaseURL, transferBaseURL string, wc walletv1.WalletServiceCli
 	}
 	newProxy := func(target *url.URL) *httputil.ReverseProxy {
 		return &httputil.ReverseProxy{
+			Transport: otelhttp.NewTransport(http.DefaultTransport),
 			Rewrite: func(pr *httputil.ProxyRequest) {
 				pr.SetURL(target)
 				pr.SetXForwarded()
@@ -125,7 +127,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /v1/transfers", authMW(userRateMW(s.transferProxy)))
 	mux.Handle("GET /v1/transfers/{id}", authMW(userRateMW(s.transferProxy)))
 
-	return httpx.Chain(CORSMiddleware(s.origins)(BodyLimit(gatewayBodyLimitBytes)(mux)), s.logger)
+	return httpx.ChainObserved("gateway", CORSMiddleware(s.origins)(BodyLimit(gatewayBodyLimitBytes)(mux)), s.logger)
 }
 
 func (s *Server) createWallet(w http.ResponseWriter, r *http.Request) {

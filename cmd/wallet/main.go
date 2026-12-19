@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/health"
 	"google.golang.org/grpc/health/grpc_health_v1"
@@ -28,6 +29,7 @@ import (
 	"github.com/vrundupadhyay/payments/internal/platform/outbox"
 	"github.com/vrundupadhyay/payments/internal/platform/postgres"
 	redisx "github.com/vrundupadhyay/payments/internal/platform/redis"
+	"github.com/vrundupadhyay/payments/internal/platform/telemetry"
 	"github.com/vrundupadhyay/payments/internal/wallet"
 )
 
@@ -48,10 +50,11 @@ func newMux(logger *slog.Logger, pingFn func(context.Context) error, handler *wa
 		}
 		httpx.WriteJSON(w, http.StatusOK, map[string]string{"status": "ready"})
 	})
+	mux.Handle("GET /metrics", telemetry.MetricsHandler())
 	if handler != nil {
 		handler.Register(mux)
 	}
-	return httpx.Chain(mux, logger)
+	return httpx.ChainObserved("wallet", mux, logger)
 }
 
 func run(ctx context.Context, env, addr, grpcAddr, dsn, redisAddr, natsURL, pubKeySpec string, maxConns int32, logger *slog.Logger) error {
@@ -77,7 +80,7 @@ func run(ctx context.Context, env, addr, grpcAddr, dsn, redisAddr, natsURL, pubK
 			if sErr := natsx.EnsureStreams(ctx, js); sErr != nil {
 				logger.Warn("ensure nats streams failed", "err", sErr)
 			}
-			relay := outbox.NewRelay(pool, js, logger)
+			relay := outbox.NewRelay(pool, js, logger, "wallet")
 			go func() { _ = relay.Run(ctx) }()
 		}
 	}
@@ -106,6 +109,7 @@ func run(ctx context.Context, env, addr, grpcAddr, dsn, redisAddr, natsURL, pubK
 			return err
 		}
 		grpcSrv = grpc.NewServer(
+			grpc.StatsHandler(otelgrpc.NewServerHandler()),
 			grpc.ChainUnaryInterceptor(
 				grpcx.UnaryRequestID(),
 				grpcx.UnaryLogging(logger),
@@ -175,6 +179,7 @@ func main() {
 	l := config.New()
 	env := l.OneOf("APP_ENV", "dev", "dev", "prod")
 	addr := l.String("HTTP_ADDR", ":8081")
+	otelEndpoint := l.String("OTEL_EXPORTER_OTLP_ENDPOINT", "")
 	grpcAddr := l.String("GRPC_ADDR", ":9081")
 	redisAddr := l.String("REDIS_ADDR", "localhost:6379")
 	natsURL := l.String("NATS_URL", "nats://localhost:4222")
@@ -198,6 +203,17 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	shutdownOTel, err := telemetry.Init(ctx, "wallet", env, otelEndpoint)
+	if err != nil {
+		logger.Error("init telemetry", "err", err)
+		os.Exit(1)
+	}
+	defer func() {
+		tCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = shutdownOTel(tCtx)
+	}()
 
 	if err := run(ctx, env, addr, grpcAddr, dsn, redisAddr, natsURL, pubKeySpec, maxConns, logger); err != nil {
 		logger.Error("server exited with error", "err", err)

@@ -17,6 +17,7 @@ import (
 	"github.com/vrundupadhyay/payments/internal/platform/events"
 	"github.com/vrundupadhyay/payments/internal/platform/outbox"
 	"github.com/vrundupadhyay/payments/internal/platform/postgres"
+	"github.com/vrundupadhyay/payments/internal/platform/telemetry"
 	"github.com/vrundupadhyay/payments/internal/transfer/transferdb"
 )
 
@@ -83,13 +84,17 @@ func (w *Worker) ProcessOne(ctx context.Context) (bool, error) {
 		return false, err
 	}
 
+	spanCtx := telemetry.ExtractJSON(ctx, t.TraceContext)
+	spanCtx, span := telemetry.Tracer("transfer.worker").Start(spanCtx, "saga."+t.State)
+	defer span.End()
+
 	switch t.State {
 	case "pending":
-		return true, w.stepHold(ctx, t)
+		return true, w.stepHold(spanCtx, t)
 	case "funds_held":
-		return true, w.stepCapture(ctx, t)
+		return true, w.stepCapture(spanCtx, t)
 	case "compensating":
-		return true, w.stepRelease(ctx, t)
+		return true, w.stepRelease(spanCtx, t)
 	default:
 		return true, nil
 	}
@@ -112,7 +117,7 @@ func (w *Worker) stepHold(ctx context.Context, t transferdb.Transfer) error {
 	if err != nil {
 		if isPermanentGRPC(err) {
 			reason := status.Convert(err).Message()
-			return postgres.InTx(ctx, w.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+			if err := postgres.InTx(ctx, w.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 				q := w.queries.WithTx(tx)
 				if _, err := q.AdvanceTransferState(ctx, transferdb.AdvanceTransferStateParams{
 					ID:            t.ID,
@@ -132,7 +137,11 @@ func (w *Worker) stepHold(ctx context.Context, t transferdb.Transfer) error {
 					Amount: t.Amount, Currency: t.Currency, Reason: reason, Reversed: false,
 				})
 				return err
-			})
+			}); err != nil {
+				return err
+			}
+			telemetry.RecordTransferFinished("failed")
+			return nil
 		}
 		return w.reschedule(ctx, t, "hold", err)
 	}
@@ -177,7 +186,7 @@ func (w *Worker) stepCapture(ctx context.Context, t transferdb.Transfer) error {
 	}
 
 	toUserID, _ := uuid.Parse(resp.GetDestinationOwnerId())
-	return postgres.InTx(ctx, w.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+	if err := postgres.InTx(ctx, w.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		q := w.queries.WithTx(tx)
 		if _, err := q.AdvanceTransferState(ctx, transferdb.AdvanceTransferStateParams{
 			ID: t.ID, Version: t.Version, State: "completed",
@@ -195,7 +204,11 @@ func (w *Worker) stepCapture(ctx context.Context, t transferdb.Transfer) error {
 			Amount: t.Amount, Currency: t.Currency,
 		})
 		return err
-	})
+	}); err != nil {
+		return err
+	}
+	telemetry.RecordTransferFinished("completed")
+	return nil
 }
 
 func (w *Worker) stepRelease(ctx context.Context, t transferdb.Transfer) error {
@@ -206,7 +219,7 @@ func (w *Worker) stepRelease(ctx context.Context, t transferdb.Transfer) error {
 		return w.reschedule(ctx, t, "release", err)
 	}
 
-	return postgres.InTx(ctx, w.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+	if err := postgres.InTx(ctx, w.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		q := w.queries.WithTx(tx)
 		if _, err := q.AdvanceTransferState(ctx, transferdb.AdvanceTransferStateParams{
 			ID: t.ID, Version: t.Version, State: "reversed", FailureReason: t.FailureReason,
@@ -223,10 +236,15 @@ func (w *Worker) stepRelease(ctx context.Context, t transferdb.Transfer) error {
 			Amount: t.Amount, Currency: t.Currency, Reason: t.FailureReason.String, Reversed: true,
 		})
 		return err
-	})
+	}); err != nil {
+		return err
+	}
+	telemetry.RecordTransferFinished("reversed")
+	return nil
 }
 
 func (w *Worker) reschedule(ctx context.Context, t transferdb.Transfer, stepName string, stepErr error) error {
+	telemetry.RecordSagaRetry(stepName)
 	nextAt := time.Now().UTC().Add(500 * time.Millisecond)
 	return postgres.InTx(ctx, w.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		q := w.queries.WithTx(tx)

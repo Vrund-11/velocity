@@ -15,6 +15,7 @@ import (
 	"github.com/vrundupadhyay/payments/internal/platform/apperr"
 	"github.com/vrundupadhyay/payments/internal/platform/grpcx"
 	"github.com/vrundupadhyay/payments/internal/platform/postgres"
+	"github.com/vrundupadhyay/payments/internal/platform/telemetry"
 	"github.com/vrundupadhyay/payments/internal/transfer/transferdb"
 )
 
@@ -132,6 +133,7 @@ func (s *Service) InitiateTransfer(ctx context.Context, in CreateTransferInput) 
 			Currency:       currency,
 			Description:    desc,
 			IdempotencyKey: in.IdempotencyKey,
+			TraceContext:   telemetry.InjectJSON(ctx),
 		})
 		if insErr != nil {
 			if !errors.Is(insErr, pgx.ErrNoRows) {

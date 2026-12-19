@@ -1,16 +1,16 @@
 -- name: CreateTransfer :one
-INSERT INTO transfers (id, user_id, from_wallet_id, to_wallet_id, amount, currency, description, idempotency_key, state)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pending')
+INSERT INTO transfers (id, user_id, from_wallet_id, to_wallet_id, amount, currency, description, idempotency_key, state, trace_context)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pending', $9)
 ON CONFLICT (user_id, idempotency_key) DO NOTHING
-RETURNING id, user_id, from_wallet_id, to_wallet_id, amount, currency, description, idempotency_key, state, version, next_attempt_at, lease_until, failure_reason, created_at, updated_at;
+RETURNING *;
 
 -- name: GetTransferByUserAndKey :one
-SELECT id, user_id, from_wallet_id, to_wallet_id, amount, currency, description, idempotency_key, state, version, next_attempt_at, lease_until, failure_reason, created_at, updated_at
+SELECT *
 FROM transfers
 WHERE user_id = $1 AND idempotency_key = $2;
 
 -- name: GetTransferByIDForUser :one
-SELECT id, user_id, from_wallet_id, to_wallet_id, amount, currency, description, idempotency_key, state, version, next_attempt_at, lease_until, failure_reason, created_at, updated_at
+SELECT *
 FROM transfers
 WHERE id = $1 AND user_id = $2;
 
@@ -28,7 +28,7 @@ WHERE id = (
     FOR UPDATE SKIP LOCKED
     LIMIT 1
 )
-RETURNING id, user_id, from_wallet_id, to_wallet_id, amount, currency, description, idempotency_key, state, version, next_attempt_at, lease_until, failure_reason, created_at, updated_at;
+RETURNING *;
 
 -- name: AdvanceTransferState :one
 UPDATE transfers
