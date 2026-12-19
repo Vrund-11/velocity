@@ -18,6 +18,7 @@ type Querier interface {
 	GetWalletByID(ctx context.Context, id uuid.UUID) (GetWalletByIDRow, error)
 	InsertEntry(ctx context.Context, arg InsertEntryParams) (Entry, error)
 	ListWalletEntriesKeyset(ctx context.Context, arg ListWalletEntriesKeysetParams) ([]ListWalletEntriesKeysetRow, error)
+	LockAccountForUpdate(ctx context.Context, id uuid.UUID) (LockAccountForUpdateRow, error)
 }
 
 var _ Querier = (*Queries)(nil)

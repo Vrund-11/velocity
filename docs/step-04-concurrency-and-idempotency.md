@@ -1,6 +1,6 @@
 # Step 4: Safe Transfers (Row Locks, Deadlock Prevention & Idempotency) (Ep 6–7)
 
-**Interactive Companion:** Added in `../interactives/interview/` and `../interactives/position/` (`.md`) after Step 4 completes.
+**Companions:** [Step 4 Q&As](../interactives/interview/step-04-concurrency-and-idempotency.md) · [Step 4 Position](../interactives/position/step-04-concurrency-and-idempotency.md) · [Current Position](../interactives/position/README.md)
 
 ## Goal
 Make wallet-to-wallet transfers safe against double-spending, concurrent overdraws, and deadlocks, and add Postgres + Redis idempotency keys so network retries never double-charge.

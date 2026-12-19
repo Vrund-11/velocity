@@ -93,6 +93,31 @@ func (f *fakeStore) ListEntries(_ context.Context, id uuid.UUID, cursorID int64,
 	return out, nil
 }
 
+func (f *fakeStore) Transfer(_ context.Context, fromID, toID uuid.UUID, amount int64, desc string) (wallet.TransferResult, error) {
+	from, ok1 := f.wallets[fromID]
+	to, ok2 := f.wallets[toID]
+	if !ok1 || !ok2 || f.systems[fromID] || f.systems[toID] {
+		return wallet.TransferResult{}, apperr.NotFound("wallet_not_found", "wallet not found")
+	}
+	if from.Currency != to.Currency {
+		return wallet.TransferResult{}, apperr.Rule("currency_mismatch", "currency mismatch")
+	}
+	if f.bal[fromID] < amount {
+		return wallet.TransferResult{}, wallet.ErrInsufficientFunds
+	}
+	f.bal[fromID] -= amount
+	f.bal[toID] += amount
+	return wallet.TransferResult{
+		TransactionID: uuid.New(),
+		FromWalletID:  fromID,
+		ToWalletID:    toID,
+		Amount:        amount,
+		Currency:      from.Currency,
+		Description:   desc,
+		CreatedAt:     time.Now().UTC(),
+	}, nil
+}
+
 func TestWalletHTTPRoutesAndKeyset(t *testing.T) {
 	sysID := uuid.MustParse("99999999-9999-9999-9999-999999999999")
 	store := newFakeStore(sysID)

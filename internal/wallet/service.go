@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/vrundupadhyay/payments/internal/platform/apperr"
+	"github.com/vrundupadhyay/payments/internal/platform/idempotency"
 	"github.com/vrundupadhyay/payments/internal/platform/postgres"
 	"github.com/vrundupadhyay/payments/internal/wallet/walletdb"
 )
@@ -68,6 +69,7 @@ type Store interface {
 	GetWallet(ctx context.Context, id uuid.UUID) (Wallet, error)
 	GetBalance(ctx context.Context, walletID uuid.UUID) (Balance, error)
 	Deposit(ctx context.Context, walletID uuid.UUID, amount int64, referenceID, description string) (DepositResult, error)
+	Transfer(ctx context.Context, fromID, toID uuid.UUID, amount int64, description string) (TransferResult, error)
 	ListEntries(ctx context.Context, walletID uuid.UUID, cursorID int64, limit int32) ([]EntryItem, error)
 }
 
@@ -136,7 +138,7 @@ func (s *PGStore) GetBalance(ctx context.Context, walletID uuid.UUID) (Balance, 
 
 func (s *PGStore) Deposit(ctx context.Context, walletID uuid.UUID, amount int64, referenceID, description string) (DepositResult, error) {
 	var out DepositResult
-	err := postgres.InTx(ctx, s.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+	runAttempt := func(tx pgx.Tx) error {
 		q := s.queries.WithTx(tx)
 
 		w, err := q.GetWalletByID(ctx, walletID)
@@ -144,7 +146,7 @@ func (s *PGStore) Deposit(ctx context.Context, walletID uuid.UUID, amount int64,
 			if errors.Is(err, pgx.ErrNoRows) {
 				return apperr.NotFound("wallet_not_found", "wallet not found")
 			}
-			return apperr.Internal(err)
+			return err
 		}
 
 		settlement, err := q.GetSystemAccountByNameCurrency(ctx, walletdb.GetSystemAccountByNameCurrencyParams{
@@ -152,13 +154,13 @@ func (s *PGStore) Deposit(ctx context.Context, walletID uuid.UUID, amount int64,
 			Currency: w.Currency,
 		})
 		if err != nil {
-			return apperr.Internal(fmt.Errorf("load settlement %s: %w", w.Currency, err))
+			return fmt.Errorf("load settlement %s: %w", w.Currency, err)
 		}
 
 		txDesc := fmt.Sprintf("[ref:%s] %s", referenceID, strings.TrimSpace(description))
 		createdTx, err := q.CreateTransaction(ctx, strings.TrimSpace(txDesc))
 		if err != nil {
-			return apperr.Internal(err)
+			return err
 		}
 
 		if _, err := q.InsertEntry(ctx, walletdb.InsertEntryParams{
@@ -168,7 +170,7 @@ func (s *PGStore) Deposit(ctx context.Context, walletID uuid.UUID, amount int64,
 			Amount:        amount,
 			Currency:      w.Currency,
 		}); err != nil {
-			return apperr.Internal(err)
+			return err
 		}
 
 		if _, err := q.InsertEntry(ctx, walletdb.InsertEntryParams{
@@ -178,12 +180,12 @@ func (s *PGStore) Deposit(ctx context.Context, walletID uuid.UUID, amount int64,
 			Amount:        amount,
 			Currency:      w.Currency,
 		}); err != nil {
-			return apperr.Internal(err)
+			return err
 		}
 
 		bal, err := q.GetWalletBalance(ctx, w.ID)
 		if err != nil {
-			return apperr.Internal(err)
+			return err
 		}
 
 		out = DepositResult{
@@ -195,8 +197,30 @@ func (s *PGStore) Deposit(ctx context.Context, walletID uuid.UUID, amount int64,
 			Balance:       bal.Balance,
 		}
 		return nil
+	}
+
+	if existingTx, ok := idempotency.TxFromContext(ctx); ok {
+		err := runAttempt(existingTx)
+		if err != nil {
+			idempotency.RecordRetryable(ctx, err)
+			if _, isApp := apperr.As(err); isApp {
+				return DepositResult{}, err
+			}
+			return DepositResult{}, apperr.Internal(err)
+		}
+		return out, nil
+	}
+
+	err := postgres.RetryTx(ctx, 5, func() error {
+		return postgres.InTx(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, runAttempt)
 	})
-	return out, err
+	if err != nil {
+		if _, isApp := apperr.As(err); isApp {
+			return DepositResult{}, err
+		}
+		return DepositResult{}, apperr.Internal(err)
+	}
+	return out, nil
 }
 
 func (s *PGStore) ListEntries(ctx context.Context, walletID uuid.UUID, cursorID int64, limit int32) ([]EntryItem, error) {

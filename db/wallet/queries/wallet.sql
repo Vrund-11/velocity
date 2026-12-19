@@ -8,6 +8,12 @@ SELECT id, owner_id, name, currency, normal_balance, kind, created_at
 FROM accounts
 WHERE id = $1 AND kind = 'wallet';
 
+-- name: LockAccountForUpdate :one
+SELECT id, owner_id, name, currency, normal_balance, kind, created_at
+FROM accounts
+WHERE id = $1
+FOR UPDATE;
+
 -- name: GetSystemAccountByNameCurrency :one
 SELECT id, owner_id, name, currency, normal_balance, kind, created_at
 FROM accounts

@@ -13,8 +13,10 @@ import (
 
 	"github.com/vrundupadhyay/payments/internal/platform/config"
 	"github.com/vrundupadhyay/payments/internal/platform/httpx"
+	"github.com/vrundupadhyay/payments/internal/platform/idempotency"
 	"github.com/vrundupadhyay/payments/internal/platform/logging"
 	"github.com/vrundupadhyay/payments/internal/platform/postgres"
+	redisx "github.com/vrundupadhyay/payments/internal/platform/redis"
 	"github.com/vrundupadhyay/payments/internal/wallet"
 )
 
@@ -41,15 +43,24 @@ func newMux(logger *slog.Logger, pingFn func(context.Context) error, handler *wa
 	return httpx.Chain(mux, logger)
 }
 
-func run(ctx context.Context, addr, dsn string, maxConns int32, logger *slog.Logger) error {
+func run(ctx context.Context, addr, dsn, redisAddr string, maxConns int32, logger *slog.Logger) error {
 	pool, err := postgres.NewPool(ctx, dsn, maxConns)
 	if err != nil {
 		return err
 	}
 	defer pool.Close()
 
+	var cache *redisx.Cache
+	if rClient, rErr := redisx.NewClient(ctx, redisAddr); rErr != nil {
+		logger.Warn("redis unavailable at startup; idempotency failing open to postgres", "addr", redisAddr, "err", rErr)
+	} else {
+		defer func() { _ = rClient.Close() }()
+		cache = redisx.NewIdempotencyCache(rClient, logger, time.Hour)
+	}
+
+	idemStore := idempotency.NewStore(pool, cache, logger)
 	svc := wallet.NewService(wallet.NewPGStore(pool))
-	h := wallet.NewHandler(svc, logger)
+	h := wallet.NewHandler(svc, logger, idemStore.Middleware)
 	server := &http.Server{
 		Addr:              addr,
 		Handler:           newMux(logger, pool.Ping, h),
@@ -90,6 +101,7 @@ func main() {
 	l := config.New()
 	env := l.OneOf("APP_ENV", "dev", "dev", "prod")
 	addr := l.String("HTTP_ADDR", ":8081")
+	redisAddr := l.String("REDIS_ADDR", "localhost:6379")
 	maxConns := config.Parse(l, "DB_MAX_CONNS", int32(20), func(s string) (int32, error) {
 		n, err := strconv.ParseInt(s, 10, 32)
 		return int32(n), err
@@ -109,7 +121,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	if err := run(ctx, addr, dsn, maxConns, logger); err != nil {
+	if err := run(ctx, addr, dsn, redisAddr, maxConns, logger); err != nil {
 		logger.Error("server exited with error", "err", err)
 		os.Exit(1)
 	}

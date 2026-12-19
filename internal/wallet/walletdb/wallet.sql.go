@@ -231,3 +231,35 @@ func (q *Queries) ListWalletEntriesKeyset(ctx context.Context, arg ListWalletEnt
 	}
 	return items, nil
 }
+
+const lockAccountForUpdate = `-- name: LockAccountForUpdate :one
+SELECT id, owner_id, name, currency, normal_balance, kind, created_at
+FROM accounts
+WHERE id = $1
+FOR UPDATE
+`
+
+type LockAccountForUpdateRow struct {
+	ID            uuid.UUID      `json:"id"`
+	OwnerID       pgtype.UUID    `json:"owner_id"`
+	Name          string         `json:"name"`
+	Currency      string         `json:"currency"`
+	NormalBalance EntryDirection `json:"normal_balance"`
+	Kind          AccountKind    `json:"kind"`
+	CreatedAt     time.Time      `json:"created_at"`
+}
+
+func (q *Queries) LockAccountForUpdate(ctx context.Context, id uuid.UUID) (LockAccountForUpdateRow, error) {
+	row := q.db.QueryRow(ctx, lockAccountForUpdate, id)
+	var i LockAccountForUpdateRow
+	err := row.Scan(
+		&i.ID,
+		&i.OwnerID,
+		&i.Name,
+		&i.Currency,
+		&i.NormalBalance,
+		&i.Kind,
+		&i.CreatedAt,
+	)
+	return i, err
+}

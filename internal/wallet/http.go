@@ -14,18 +14,31 @@ import (
 type Handler struct {
 	svc    *Service
 	logger *slog.Logger
+	idemMW func(http.Handler) http.Handler
 }
 
-func NewHandler(svc *Service, logger *slog.Logger) *Handler {
-	return &Handler{svc: svc, logger: logger}
+func NewHandler(svc *Service, logger *slog.Logger, middlewares ...func(http.Handler) http.Handler) *Handler {
+	var mw func(http.Handler) http.Handler
+	if len(middlewares) > 0 {
+		mw = middlewares[0]
+	}
+	return &Handler{svc: svc, logger: logger, idemMW: mw}
+}
+
+func (h *Handler) withIdem(fn http.HandlerFunc) http.Handler {
+	if h.idemMW != nil {
+		return h.idemMW(fn)
+	}
+	return fn
 }
 
 func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/wallets", h.createWallet)
 	mux.HandleFunc("GET /v1/wallets/{id}", h.getWallet)
 	mux.HandleFunc("GET /v1/wallets/{id}/balance", h.getBalance)
-	mux.HandleFunc("POST /v1/wallets/{id}/deposits", h.deposit)
+	mux.Handle("POST /v1/wallets/{id}/deposits", h.withIdem(h.deposit))
 	mux.HandleFunc("GET /v1/wallets/{id}/entries", h.listEntries)
+	mux.Handle("POST /v1/transfers", h.withIdem(h.transfer))
 }
 
 type createWalletReq struct {
@@ -99,6 +112,40 @@ func (h *Handler) deposit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out, err := h.svc.Deposit(r.Context(), id, req.Amount, req.ReferenceID, req.Description)
+	if err != nil {
+		httpx.Error(w, r, h.logger, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusCreated, out)
+}
+
+type transferReq struct {
+	FromWalletID string `json:"from_wallet_id"`
+	ToWalletID   string `json:"to_wallet_id"`
+	Amount       int64  `json:"amount"`
+	Description  string `json:"description"`
+}
+
+func (h *Handler) transfer(w http.ResponseWriter, r *http.Request) {
+	var req transferReq
+	if err := httpx.DecodeJSON(w, r, &req); err != nil {
+		httpx.Error(w, r, h.logger, err)
+		return
+	}
+	fromID, err1 := uuid.Parse(req.FromWalletID)
+	toID, err2 := uuid.Parse(req.ToWalletID)
+	if err1 != nil || err2 != nil {
+		details := map[string]string{}
+		if err1 != nil {
+			details["from_wallet_id"] = "must be a valid UUID"
+		}
+		if err2 != nil {
+			details["to_wallet_id"] = "must be a valid UUID"
+		}
+		httpx.Error(w, r, h.logger, apperr.Validation("invalid wallet ids", details))
+		return
+	}
+	out, err := h.svc.Transfer(r.Context(), fromID, toID, req.Amount, req.Description)
 	if err != nil {
 		httpx.Error(w, r, h.logger, err)
 		return

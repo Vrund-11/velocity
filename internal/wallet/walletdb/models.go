@@ -123,6 +123,19 @@ type Entry struct {
 	CreatedAt     time.Time      `json:"created_at"`
 }
 
+type IdempotencyKey struct {
+	Scope        string             `json:"scope"`
+	Key          string             `json:"key"`
+	Fingerprint  string             `json:"fingerprint"`
+	Status       string             `json:"status"`
+	ResponseCode pgtype.Int4        `json:"response_code"`
+	ResponseBody []byte             `json:"response_body"`
+	CreatedAt    time.Time          `json:"created_at"`
+	LockedAt     time.Time          `json:"locked_at"`
+	CompletedAt  pgtype.Timestamptz `json:"completed_at"`
+	ExpiresAt    time.Time          `json:"expires_at"`
+}
+
 type Transaction struct {
 	ID          uuid.UUID `json:"id"`
 	Description string    `json:"description"`

@@ -5,11 +5,11 @@ A digital wallet and payments backend built in Go across 11 steps (`Step 0`–`S
 ## Current Project Status
 - **Docs:** Ready (`Step 0`–`Step 10` specs and Break-It labs available).
 - **Step 0 (Tooling, Git & GitHub):** **Done** (`go1.26.7`, all CLI tools verified, `.gitignore` + `main` connected to `https://github.com/Vrund-11/velocity.git`).
-- **Go / Docker Code Built:** `3 / 10` coding steps built (**Step 3 Done**; update as each step passes Quick Check and Break-It Lab).
+- **Go / Docker Code Built:** `4 / 10` coding steps built (**Milestone 1 / Steps 1–4 Done**; update as each step passes Quick Check and Break-It Lab).
 - **Workspace Root:** `c:\Users\vrund\OneDrive\Desktop\velocity\`
 - **Learning Companions (Markdown files added step-by-step as each step completes):**
-  - Project Standing & Progress: [interactives/position/README.md](../interactives/position/README.md) ([Step 0](../interactives/position/step-00-prerequisites.md) · [Step 1](../interactives/position/step-01-setup-and-skeleton.md) · [Step 2](../interactives/position/step-02-double-entry-ledger.md) · [Step 3](../interactives/position/step-03-sqlc-config-and-wallet-api.md))
-  - Interview Q&As: [Step 0](../interactives/interview/step-00-prerequisites.md) · [Step 1](../interactives/interview/step-01-setup-and-skeleton.md) · [Step 2](../interactives/interview/step-02-double-entry-ledger.md) · [Step 3](../interactives/interview/step-03-sqlc-config-and-wallet-api.md)
+  - Project Standing & Progress: [interactives/position/README.md](../interactives/position/README.md) ([Step 0](../interactives/position/step-00-prerequisites.md) · [Step 1](../interactives/position/step-01-setup-and-skeleton.md) · [Step 2](../interactives/position/step-02-double-entry-ledger.md) · [Step 3](../interactives/position/step-03-sqlc-config-and-wallet-api.md) · [Step 4](../interactives/position/step-04-concurrency-and-idempotency.md))
+  - Interview Q&As: [Step 0](../interactives/interview/step-00-prerequisites.md) · [Step 1](../interactives/interview/step-01-setup-and-skeleton.md) · [Step 2](../interactives/interview/step-02-double-entry-ledger.md) · [Step 3](../interactives/interview/step-03-sqlc-config-and-wallet-api.md) · [Step 4](../interactives/interview/step-04-concurrency-and-idempotency.md)
 
 ## How to Learn & Build Simultaneously
 1. Review the step spec in `docs/` (`step-0N-*.md`) to lock in the goal and schema/design rules.
