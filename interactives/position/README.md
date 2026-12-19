@@ -1,53 +1,51 @@
 # Current Project Position — Velocity Go Payments
 
-Updated after: **Step 0 Complete** (`2026-12-19`) · [Step 0 Position](step-00-prerequisites.md) · [Step 0 Q&As](../interview/step-00-prerequisites.md) · [Docs Roadmap](../../docs/README.md)
+Updated after: **Step 1 Complete** (`2026-12-19`) · [Step 1 Position](step-01-setup-and-skeleton.md) · [Step 1 Q&As](../interview/step-01-setup-and-skeleton.md) · [Docs Roadmap](../../docs/README.md)
 
 ---
 
 ## 1. Where We Stand Right Now
-- **Completed:** **Step 0** (Prerequisites, Tooling, `.gitignore`, Git `main`, GitHub remote).
-- **Coding Progress:** **`0 / 10`** Go/Docker steps built yet.
-- **Git & GitHub:** Connected on branch `main` → `https://github.com/Vrund-11/velocity.git`.
-- **Host Readiness:** All `18` CLI tools installed and verified on Windows `PATH` (`go1.26.7`, `sqlc v1.31.1`, `buf 1.76.0`, `migrate v4.20.1`, `grpcurl v1.9.4`, `helm v4.3.3`, `make 4.4.1`, `docker compose v5.8.1`, `k6 v2.4.0`, `kind v0.33.0`, `kubectl v1.36.1`, etc.).
-- **Blocker Before Step 1:** Docker Desktop Linux engine is currently stopped (`docker info` pipe not found). Start Docker Desktop before running Step 1 `docker compose up`.
+- **Completed:** **Step 0** (Tooling & GitHub) + **Step 1** (Monorepo Skeleton, Docker Compose Infra, Wallet `:8081`).
+- **Coding Progress:** **`1 / 10`** coding steps built and verified.
+- **Git & GitHub:** Branch `main` → `https://github.com/Vrund-11/velocity.git`.
+- **Running Containers Now:** `payments-postgres` (`:5432`), `payments-redis` (`:6379`), `payments-nats` (`:4222`, `:8222`).
 
 ---
 
 ## 2. What Has Been Implemented So Far
-- `docs/` — Full curriculum specs + Quick Checks + Break-It labs (`README.md`, `step-00` .. `step-10`).
-- `.gitignore` — Ignores `secrets/`, `.env*`, `*.pem`, `*.key`, `bin/`, `dist/`, `coverage.out`, `*.exe`, `*.test`.
-- **Toolchain & Git Baseline:** Go `1.26.7` + all Go codegen/lint binaries (`C:\Users\vrund\go\bin` added to User `PATH`), `git init -b main`, pushed to `Vrund-11/velocity`.
-- `interactives/interview/` — Step 0 Q&A quick sheet (`step-00-prerequisites.md`).
-- `interactives/position/` — Live position & Step 0 breakdown (`README.md`, `step-00-prerequisites.md`).
+- **Step 0:** `18` verified CLI tools (`go1.26.7`, `sqlc`, `buf`, `migrate`, `make`, `grpcurl`, `helm`, `k6`, `kind`, etc.), `.gitignore`, `main` pushed to GitHub.
+  - [Step 0 Position](step-00-prerequisites.md) · [Step 0 Q&As](../interview/step-00-prerequisites.md)
+- **Step 1:** `go.mod`, `docker-compose.yml` (`postgres:17-alpine`, `redis:8-alpine`, `nats:2.11-alpine`), `cmd/wallet/main.go` (`:8081` `GET /healthz`, `ReadHeaderTimeout: 5s`, `10s` drain), `cmd/wallet/main_test.go`, `internal/platform/.gitkeep`.
+  - [Step 1 Position](step-01-setup-and-skeleton.md) · [Step 1 Q&As](../interview/step-01-setup-and-skeleton.md)
 
 ---
 
-## 3. What Is Left (Steps 1–10)
-| Phase | Steps | Status | What Remains to Build |
-|---|---|---|---|
-| **Milestone 1: Money-Safe Core** | Steps `1`–`4` | **Not started** | `go.mod`, `docker-compose.yml`, `cmd/wallet` (`:8081`), 5 isolated DBs + double-entry ledger triggers, `sqlc` + `pgx`, wallet REST API, `Read Committed` UUID lock transfers, Postgres + Redis idempotency |
-| **Milestone 2: Microservices & Tracing** *(Portfolio Cutoff)* | Steps `5`–`7` | **Not started** | `cmd/auth` (`:8082`, Argon2id + Ed25519 JWT + refresh families), Protobuf/gRPC (`:9081`), `cmd/gateway` (`:8080`, Lua rate limit), NATS outbox + `cmd/transfer` (`:8083`) Hold/Capture saga + `cmd/notification` (`:8084`, Mailpit + DLQ), OpenTelemetry + Jaeger + Prometheus + Grafana |
-| **Milestone 3: Production, Scale & Chaos** | Steps `8`–`10` | **Not started** | Testcontainers + `checkBooks` + fuzz + distroless Docker + k6 + CI, `cmd/webhook` (`:8085`, SSRF defense) + 4+2 FX + risk fail-to-review + reconciliation/CSV, `devca` ECDSA mTLS + DB roles + RBAC + bulkheads + Helm/`kind` + Toxiproxy chaos 6 promises |
-
-*(Zero Go files, SQL migrations, Dockerfiles, or containers exist on disk yet.)*
+## 3. What Is Left (`9 / 10` Steps Remaining)
+| Step | Scope | Status |
+|---|---|---|
+| **Step 2** | 5 isolated DBs (`01-databases.sql`), `Makefile`, double-entry ledger migrations + triggers | **Next Up** |
+| **Step 3** | `sqlc` + `pgxpool`, shared `internal/platform/*`, keyset pagination, Wallet REST API (`:8081`) | Pending |
+| **Step 4** | `Read Committed` UUID-ordered `FOR UPDATE` transfers, `40001`/`40P01` retry, Postgres + Redis idempotency | Pending |
+| **Step 5** | `cmd/auth` (`:8082`, Argon2id + Ed25519 JWT + refresh families), Buf/gRPC (`:9081`), `cmd/gateway` (`:8080`, Lua rate limit) | Pending |
+| **Step 6** | NATS JetStream, `outbox` (`LISTEN` + `SKIP LOCKED`), `cmd/transfer` (`:8083`) Hold/Capture saga, `cmd/notification` (`:8084`, Mailpit + DLQ) | Pending |
+| **Step 7** | OpenTelemetry W3C sync + async tracing, Jaeger (`:16686`), Prometheus (`:9090`), Grafana (`:3000`) | Pending |
+| **Step 8** | Testcontainers, `checkBooks` invariant, fuzzing, `/readyz` drain, distroless Docker + `-healthcheck`, k6, CI | Pending |
+| **Step 9** | `cmd/webhook` (`:8085`, SSRF defense + HMAC), 4+2 `math/big` FX, Redis risk fail-to-`review`, advisory-locked reconcile + CSV | Pending |
+| **Step 10** | `cmd/devca` ECDSA mTLS, `*_owner`/`*_app` DB roles, RBAC + `audit_log`, `pprof` + bulkheads, Helm/`kind`, Toxiproxy chaos 6 promises | Pending |
 
 ---
 
 ## 4. What the Plan Is
-1. Build **one step at a time** strictly following [docs/README.md](../../docs/README.md).
-2. After implementing each step, pass its **Quick Check** AND **Break-It Lab** before moving on.
-3. After every green step:
-   - Write short, simple Q&As in `interactives/interview/step-0N-*.md`.
-   - Write `interactives/position/step-0N-*.md` + update this `interactives/position/README.md`.
-   - Commit and push cleanly to `origin/main`.
-4. Pause for deep review after **Milestone 1 (Step 4)** and **Milestone 2 (Step 7)**.
+1. Build Steps `2`–`4` to lock the **Milestone 1 Money-Safe Core**.
+2. Build Steps `5`–`7` to reach the **Milestone 2 Microservices & Observability Cutoff**.
+3. Build Steps `8`–`10` for **Milestone 3 Testing, Fintech Products, K8s & Chaos Verification**.
+4. After each step: pass Quick Check + Break-It Lab, write `interview/step-0N-*.md` + `position/step-0N-*.md`, commit, and push.
 
 ---
 
-## 5. What We Have To Do Next (Step 1 Action Plan)
-To achieve **Step 1 (`Project Setup, Docker Compose & Wallet HTTP Skeleton`)**:
-1. **Start Docker Desktop** so the Linux engine pipe (`docker info`) responds cleanly.
-2. Run `go mod init github.com/vrundupadhyay/payments` at repo root.
-3. Create `docker-compose.yml` for `postgres:17-alpine` (`:5432`), `redis:8-alpine` (`:6379`), and `nats:2.11-alpine` (`:4222`, `:8222`) with healthchecks + volumes.
-4. Create `cmd/wallet/main.go` serving `GET /healthz` on `:8081` with custom `http.NewServeMux()`, `ReadHeaderTimeout: 5s`, `slog` logging, and `10s` graceful shutdown.
-5. Pass Step 1 Quick Check & Break-It Lab (`405` on `POST /healthz`, Slowloris 5s timeout, `Ctrl+C` drain), generate Step 1 `interview/` + `position/` MDs, and push to GitHub.
+## 5. What We Have To Do Next (Step 2 Action Plan)
+To achieve [Step 2 — Double-Entry Ledger & Postgres Triggers](../../docs/step-02-double-entry-ledger.md):
+1. Add `deploy/postgres/01-databases.sql` and mount it into `docker-compose.yml` (`postgres` init) to create `wallet`, `auth`, `transfer`, `notification`, `webhook` DBs.
+2. Create `Makefile` with `migrate-up`, `migrate-down`, `sqlc`, `compose-up`, `compose-down`.
+3. Create `db/wallet/migrations/000001_init_ledger.{up,down}.sql` (`accounts`, `transactions`, `entries`, `account_balances` view, `immutable_ledger_entry()` trigger, `check_transaction_balance()` `DEFERRABLE` trigger).
+4. Run `make migrate-up` + Break-It SQL proofs (reject unbalanced entry, reject `UPDATE`/`DELETE`, reject cross-currency entry, test `normal_balance` arithmetic).

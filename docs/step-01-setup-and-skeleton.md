@@ -1,6 +1,6 @@
 # Step 1: Project Setup, Docker Compose & Wallet Server Skeleton (Ep 1)
 
-**Interactive Companion:** Added in `../interactives/interview/` and `../interactives/position/` (`.md`) after Step 1 completes.
+**Companions:** [Step 1 Q&As](../interactives/interview/step-01-setup-and-skeleton.md) · [Step 1 Position](../interactives/position/step-01-setup-and-skeleton.md) · [Current Position](../interactives/position/README.md)
 
 ## Goal
 Initialize a clean Go `1.26+` monorepo directly at workspace root (`velocity/`) with local backing infrastructure (PostgreSQL, Redis, NATS JetStream) in Docker Compose, and build a minimal `wallet` HTTP server with `/healthz` and graceful shutdown.
