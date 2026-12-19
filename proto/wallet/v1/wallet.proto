@@ -1,0 +1,104 @@
+syntax = "proto3";
+
+package wallet.v1;
+
+option go_package = "github.com/vrundupadhyay/payments/gen/wallet/v1;walletv1";
+
+import "google/protobuf/timestamp.proto";
+
+service WalletService {
+  rpc CreateWallet(CreateWalletRequest) returns (CreateWalletResponse);
+  rpc GetWallet(GetWalletRequest) returns (GetWalletResponse);
+  rpc GetBalance(GetBalanceRequest) returns (GetBalanceResponse);
+  rpc Deposit(DepositRequest) returns (DepositResponse);
+  rpc GetEntries(GetEntriesRequest) returns (GetEntriesResponse);
+  rpc Transfer(TransferRequest) returns (TransferResponse);
+}
+
+message Wallet {
+  string id = 1;
+  string owner_id = 2;
+  string name = 3;
+  string currency = 4;
+  google.protobuf.Timestamp created_at = 5;
+}
+
+message Entry {
+  int64 id = 1;
+  string transaction_id = 2;
+  string direction = 3;
+  int64 amount = 4;
+  string currency = 5;
+  google.protobuf.Timestamp created_at = 6;
+}
+
+message CreateWalletRequest {
+  string name = 1;
+  string currency = 2;
+}
+
+message CreateWalletResponse {
+  Wallet wallet = 1;
+}
+
+message GetWalletRequest {
+  string id = 1;
+}
+
+message GetWalletResponse {
+  Wallet wallet = 1;
+}
+
+message GetBalanceRequest {
+  string wallet_id = 1;
+}
+
+message GetBalanceResponse {
+  string wallet_id = 1;
+  string currency = 2;
+  int64 balance = 3;
+}
+
+message DepositRequest {
+  string wallet_id = 1;
+  int64 amount = 2;
+  string reference_id = 3;
+  string description = 4;
+}
+
+message DepositResponse {
+  string transaction_id = 1;
+  string wallet_id = 2;
+  int64 amount = 3;
+  string currency = 4;
+  string reference_id = 5;
+  int64 balance = 6;
+}
+
+message GetEntriesRequest {
+  string wallet_id = 1;
+  int32 limit = 2;
+  string cursor = 3;
+}
+
+message GetEntriesResponse {
+  repeated Entry entries = 1;
+  string next_cursor = 2;
+}
+
+message TransferRequest {
+  string from_wallet_id = 1;
+  string to_wallet_id = 2;
+  int64 amount = 3;
+  string description = 4;
+}
+
+message TransferResponse {
+  string transaction_id = 1;
+  string from_wallet_id = 2;
+  string to_wallet_id = 3;
+  int64 amount = 4;
+  string currency = 5;
+  string description = 6;
+  google.protobuf.Timestamp created_at = 7;
+}

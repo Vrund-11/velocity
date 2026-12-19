@@ -6,7 +6,7 @@ PGPORT ?= 5433
 MIGRATIONS_DIR := db/$(SERVICE)/migrations
 DB_URL := postgres://payments:payments@localhost:$(PGPORT)/$(SERVICE)?sslmode=disable
 
-.PHONY: compose-up compose-down migrate-up migrate-down migrate-version migrate-new sqlc generate
+.PHONY: compose-up compose-down migrate-up migrate-down migrate-version migrate-new sqlc generate proto keys
 
 compose-up:
 	docker compose up -d --wait
@@ -32,3 +32,10 @@ sqlc:
 
 generate:
 	sqlc generate
+
+proto:
+	buf lint
+	buf generate
+
+keys:
+	go run ./cmd/auth -gen-keys

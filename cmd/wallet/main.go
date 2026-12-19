@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -11,7 +12,15 @@ import (
 	"syscall"
 	"time"
 
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/health"
+	"google.golang.org/grpc/health/grpc_health_v1"
+	"google.golang.org/grpc/reflection"
+
+	walletv1 "github.com/vrundupadhyay/payments/gen/wallet/v1"
+	"github.com/vrundupadhyay/payments/internal/platform/authn"
 	"github.com/vrundupadhyay/payments/internal/platform/config"
+	"github.com/vrundupadhyay/payments/internal/platform/grpcx"
 	"github.com/vrundupadhyay/payments/internal/platform/httpx"
 	"github.com/vrundupadhyay/payments/internal/platform/idempotency"
 	"github.com/vrundupadhyay/payments/internal/platform/logging"
@@ -43,7 +52,7 @@ func newMux(logger *slog.Logger, pingFn func(context.Context) error, handler *wa
 	return httpx.Chain(mux, logger)
 }
 
-func run(ctx context.Context, addr, dsn, redisAddr string, maxConns int32, logger *slog.Logger) error {
+func run(ctx context.Context, env, addr, grpcAddr, dsn, redisAddr, pubKeySpec string, maxConns int32, logger *slog.Logger) error {
 	pool, err := postgres.NewPool(ctx, dsn, maxConns)
 	if err != nil {
 		return err
@@ -61,27 +70,62 @@ func run(ctx context.Context, addr, dsn, redisAddr string, maxConns int32, logge
 	idemStore := idempotency.NewStore(pool, cache, logger)
 	svc := wallet.NewService(wallet.NewPGStore(pool))
 	h := wallet.NewHandler(svc, logger, idemStore.Middleware)
-	server := &http.Server{
+
+	httpServer := &http.Server{
 		Addr:              addr,
 		Handler:           newMux(logger, pool.Ping, h),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
-	errCh := make(chan error, 1)
-	go func() {
-		logger.Info("wallet server listening", "addr", server.Addr)
-		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			errCh <- err
-			return
-		}
-		close(errCh)
-	}()
-
-	select {
-	case err := <-errCh:
+	var grpcSrv *grpc.Server
+	var grpcLn net.Listener
+	if grpcAddr != "" {
+		pubKey, err := authn.LoadPublicKey(pubKeySpec)
 		if err != nil {
 			return err
 		}
+		verifier := authn.NewVerifier(pubKey)
+		grpcLn, err = net.Listen("tcp", grpcAddr)
+		if err != nil {
+			return err
+		}
+		grpcSrv = grpc.NewServer(
+			grpc.ChainUnaryInterceptor(
+				grpcx.UnaryRequestID(),
+				grpcx.UnaryLogging(logger),
+				grpcx.UnaryRecover(logger),
+				grpcx.UnaryErrors(),
+				grpcx.UnaryAuth(verifier),
+			),
+		)
+		walletv1.RegisterWalletServiceServer(grpcSrv, wallet.NewGRPCServer(svc, idemStore, logger))
+		hs := health.NewServer()
+		hs.SetServingStatus("", grpc_health_v1.HealthCheckResponse_SERVING)
+		grpc_health_v1.RegisterHealthServer(grpcSrv, hs)
+		if env == "dev" {
+			reflection.Register(grpcSrv)
+		}
+	}
+
+	errCh := make(chan error, 2)
+	go func() {
+		logger.Info("wallet http listening", "addr", httpServer.Addr)
+		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errCh <- err
+		}
+	}()
+	if grpcSrv != nil {
+		go func() {
+			logger.Info("wallet grpc listening", "addr", grpcAddr)
+			if err := grpcSrv.Serve(grpcLn); err != nil {
+				errCh <- err
+			}
+		}()
+	}
+
+	select {
+	case err := <-errCh:
+		return err
 	case <-ctx.Done():
 	}
 
@@ -89,7 +133,20 @@ func run(ctx context.Context, addr, dsn, redisAddr string, maxConns int32, logge
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	if err := server.Shutdown(shutdownCtx); err != nil {
+	if grpcSrv != nil {
+		done := make(chan struct{})
+		go func() {
+			grpcSrv.GracefulStop()
+			close(done)
+		}()
+		select {
+		case <-done:
+		case <-shutdownCtx.Done():
+			grpcSrv.Stop()
+		}
+	}
+
+	if err := httpServer.Shutdown(shutdownCtx); err != nil {
 		logger.Warn("graceful shutdown failed", "err", err)
 		return err
 	}
@@ -101,16 +158,19 @@ func main() {
 	l := config.New()
 	env := l.OneOf("APP_ENV", "dev", "dev", "prod")
 	addr := l.String("HTTP_ADDR", ":8081")
+	grpcAddr := l.String("GRPC_ADDR", ":9081")
 	redisAddr := l.String("REDIS_ADDR", "localhost:6379")
 	maxConns := config.Parse(l, "DB_MAX_CONNS", int32(20), func(s string) (int32, error) {
 		n, err := strconv.ParseInt(s, 10, 32)
 		return int32(n), err
 	})
-	var dsn string
+	var dsn, pubKeySpec string
 	if env == "prod" {
 		dsn = l.Required("DB_DSN")
+		pubKeySpec = l.Required("JWT_PUBLIC_KEY")
 	} else {
 		dsn = l.String("DB_DSN", "postgres://payments:payments@localhost:5433/wallet?sslmode=disable")
+		pubKeySpec = l.String("JWT_PUBLIC_KEY", "secrets/dev-public.pem")
 	}
 	logger := logging.New(env, "wallet", "0.1.0")
 	if err := l.Err(); err != nil {
@@ -121,7 +181,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	if err := run(ctx, addr, dsn, redisAddr, maxConns, logger); err != nil {
+	if err := run(ctx, env, addr, grpcAddr, dsn, redisAddr, pubKeySpec, maxConns, logger); err != nil {
 		logger.Error("server exited with error", "err", err)
 		os.Exit(1)
 	}

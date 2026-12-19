@@ -331,3 +331,76 @@ func (s *Store) Middleware(next http.Handler) http.Handler {
 		writeBuffered(w, finalCap)
 	})
 }
+
+// ExecuteJSON runs fn inside an atomic ReadCommitted Postgres transaction sharing idempotency completion and Redis caching.
+func (s *Store) ExecuteJSON(ctx context.Context, scope, key, fp string, fn func(context.Context) ([]byte, error)) ([]byte, bool, error) {
+	if s == nil {
+		b, err := fn(ctx)
+		return b, false, err
+	}
+	if key == "" {
+		return nil, false, apperr.BadRequest("missing_idempotency_key", "Idempotency-Key header is required")
+	}
+
+	if s.cache != nil {
+		if cached := s.cache.Get(ctx, scope, key); cached != nil {
+			if cached.Fingerprint != fp {
+				return nil, false, apperr.Rule("idempotency_key_reused", "idempotency key already used with different request payload")
+			}
+			return cached.Body, true, nil
+		}
+	}
+
+	acq, err := s.Acquire(ctx, scope, key, fp)
+	if err != nil {
+		return nil, false, err
+	}
+	if acq.Replay {
+		return acq.ResponseBody, true, nil
+	}
+
+	var respBytes []byte
+	err = postgres.RetryTx(ctx, 5, func() error {
+		tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+		if err != nil {
+			return err
+		}
+		defer func() { _ = tx.Rollback(ctx) }()
+
+		ctxTx, holder := withRetryHolder(WithTx(ctx, tx))
+		b, fnErr := fn(ctxTx)
+		holder.mu.Lock()
+		rErr := holder.err
+		holder.mu.Unlock()
+		if rErr != nil {
+			return rErr
+		}
+		if fnErr != nil {
+			return fnErr
+		}
+
+		if err := s.CompleteTx(ctx, tx, scope, key, http.StatusOK, b); err != nil {
+			return err
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return err
+		}
+		respBytes = b
+		return nil
+	})
+	if err != nil {
+		if ae, ok := apperr.As(err); ok && ae.Status >= 400 && ae.Status < 500 {
+			s.ReleaseInProgress(ctx, scope, key)
+		}
+		return nil, false, err
+	}
+
+	if s.cache != nil {
+		s.cache.Set(ctx, scope, key, redisx.CachedResponse{
+			Fingerprint: fp,
+			StatusCode:  http.StatusOK,
+			Body:        respBytes,
+		})
+	}
+	return respBytes, false, nil
+}
