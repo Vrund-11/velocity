@@ -69,3 +69,72 @@ spec:
         - podSelector: { matchLabels: { app: gateway } }
         - podSelector: { matchLabels: { app: notification } }
       ports: [{ port: 8082, protocol: TCP }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: allow-transfer-internal, namespace: {{ $ns }} }
+spec:
+  podSelector: { matchLabels: { app: transfer } }
+  ingress:
+    - from:
+        - podSelector: { matchLabels: { app: gateway } }
+      ports: [{ port: 8083, protocol: TCP }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: allow-webhook-internal, namespace: {{ $ns }} }
+spec:
+  podSelector: { matchLabels: { app: webhook } }
+  ingress:
+    - from:
+        - podSelector: { matchLabels: { app: gateway } }
+      ports: [{ port: 8085, protocol: TCP }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: allow-postgres-internal, namespace: {{ $ns }} }
+spec:
+  podSelector: { matchLabels: { app: postgres } }
+  ingress:
+    - from:
+        - podSelector: { matchLabels: { app: auth } }
+        - podSelector: { matchLabels: { app: wallet } }
+        - podSelector: { matchLabels: { app: transfer } }
+        - podSelector: { matchLabels: { app: notification } }
+        - podSelector: { matchLabels: { app: webhook } }
+      ports: [{ port: 5432, protocol: TCP }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: allow-redis-internal, namespace: {{ $ns }} }
+spec:
+  podSelector: { matchLabels: { app: redis } }
+  ingress:
+    - from:
+        - podSelector: { matchLabels: { app: gateway } }
+        - podSelector: { matchLabels: { app: wallet } }
+        - podSelector: { matchLabels: { app: transfer } }
+      ports: [{ port: 6379, protocol: TCP }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: allow-nats-internal, namespace: {{ $ns }} }
+spec:
+  podSelector: { matchLabels: { app: nats } }
+  ingress:
+    - from:
+        - podSelector: { matchLabels: { app: wallet } }
+        - podSelector: { matchLabels: { app: transfer } }
+        - podSelector: { matchLabels: { app: notification } }
+        - podSelector: { matchLabels: { app: webhook } }
+      ports: [{ port: 4222, protocol: TCP }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: allow-mailpit-internal, namespace: {{ $ns }} }
+spec:
+  podSelector: { matchLabels: { app: mailpit } }
+  ingress:
+    - from:
+        - podSelector: { matchLabels: { app: notification } }
+      ports: [{ port: 1025, protocol: TCP }]
