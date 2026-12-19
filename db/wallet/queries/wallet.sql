@@ -67,3 +67,35 @@ WHERE e.account_id = $1
   AND (sqlc.arg(cursor_id)::bigint = 0 OR e.id < sqlc.arg(cursor_id)::bigint)
 ORDER BY e.id DESC
 LIMIT $2;
+
+-- name: GetFXRate :one
+SELECT base_currency, quote_currency, rate_scaled, updated_at
+FROM fx_rates
+WHERE base_currency = $1 AND quote_currency = $2;
+
+-- name: CreateFXQuote :one
+INSERT INTO fx_quotes (id, user_id, from_currency, to_currency, rate_scaled, fee_bps, expires_at)
+VALUES ($1, $2, $3, $4, $5, $6, now() + interval '30 seconds')
+RETURNING id, user_id, from_currency, to_currency, rate_scaled, fee_bps, expires_at, used_at;
+
+-- name: GetFXQuoteForUpdate :one
+SELECT id, user_id, from_currency, to_currency, rate_scaled, fee_bps, expires_at, used_at, (expires_at > now()) AS valid_now
+FROM fx_quotes
+WHERE id = $1
+FOR UPDATE;
+
+-- name: MarkFXQuoteUsed :exec
+UPDATE fx_quotes
+SET used_at = now()
+WHERE id = $1;
+
+-- name: ListEntriesForStatement :many
+SELECT e.id, e.transaction_id, t.description, e.direction, e.amount, e.currency, e.created_at
+FROM entries e
+JOIN transactions t ON t.id = e.transaction_id
+JOIN accounts a ON a.id = e.account_id
+WHERE e.account_id = $1
+  AND a.kind = 'wallet'
+  AND e.created_at >= sqlc.arg(from_at)::timestamptz
+  AND e.created_at <= sqlc.arg(to_at)::timestamptz
+ORDER BY e.id ASC;

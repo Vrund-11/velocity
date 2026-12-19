@@ -14,8 +14,11 @@ type Querier interface {
 	CreateTransfer(ctx context.Context, arg CreateTransferParams) (Transfer, error)
 	GetTransferByIDForUser(ctx context.Context, arg GetTransferByIDForUserParams) (Transfer, error)
 	GetTransferByUserAndKey(ctx context.Context, arg GetTransferByUserAndKeyParams) (Transfer, error)
+	InsertRiskDecision(ctx context.Context, arg InsertRiskDecisionParams) error
 	InsertTransferStep(ctx context.Context, arg InsertTransferStepParams) error
+	ListExpiredReviewTransfers(ctx context.Context) ([]Transfer, error)
 	RescheduleTransfer(ctx context.Context, arg RescheduleTransferParams) error
+	TransitionReviewTransfer(ctx context.Context, arg TransitionReviewTransferParams) (Transfer, error)
 }
 
 var _ Querier = (*Queries)(nil)

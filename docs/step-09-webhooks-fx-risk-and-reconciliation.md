@@ -1,6 +1,6 @@
 # Step 9: Webhooks, Multi-Currency FX, Fraud/Risk & Reconciliation (Ep 17–20)
 
-**Interactive Companion:** Added in `../interactives/interview/` and `../interactives/position/` (`.md`) after Step 9 completes.
+**Interactive Companion:** [Step 9 Position](../interactives/position/step-09-webhooks-fx-risk-and-reconciliation.md) · [Step 9 Q&As](../interactives/interview/step-09-webhooks-fx-risk-and-reconciliation.md) · [Current Standing](../interactives/position/README.md)
 
 ## Goal
 Ship four core fintech subsystems: SSRF-hardened signed outbound webhooks (`cmd/webhook`), exact integer multi-currency FX (`house_fx` + `fees`), Redis sliding-window fraud/risk checks with manual `in_review`, and leader-elected nightly reconciliation with formula-safe CSV statements.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -18,6 +19,7 @@ import (
 	"github.com/vrundupadhyay/payments/internal/platform/outbox"
 	"github.com/vrundupadhyay/payments/internal/platform/postgres"
 	"github.com/vrundupadhyay/payments/internal/platform/telemetry"
+	"github.com/vrundupadhyay/payments/internal/transfer/risk"
 	"github.com/vrundupadhyay/payments/internal/transfer/transferdb"
 )
 
@@ -25,15 +27,21 @@ type Worker struct {
 	pool       *pgxpool.Pool
 	queries    *transferdb.Queries
 	holdClient walletv1.HoldServiceClient
+	risk       *risk.Engine
 	notifyCh   <-chan struct{}
 	logger     *slog.Logger
 }
 
-func NewWorker(svc *Service, holdClient walletv1.HoldServiceClient, logger *slog.Logger) *Worker {
+func NewWorker(svc *Service, holdClient walletv1.HoldServiceClient, logger *slog.Logger, riskEngines ...*risk.Engine) *Worker {
+	var re *risk.Engine
+	if len(riskEngines) > 0 {
+		re = riskEngines[0]
+	}
 	return &Worker{
 		pool:       svc.pool,
 		queries:    svc.queries,
 		holdClient: holdClient,
+		risk:       re,
 		notifyCh:   svc.notifyCh,
 		logger:     logger,
 	}
@@ -42,6 +50,8 @@ func NewWorker(svc *Service, holdClient walletv1.HoldServiceClient, logger *slog
 func (w *Worker) Run(ctx context.Context) error {
 	ticker := time.NewTicker(150 * time.Millisecond)
 	defer ticker.Stop()
+	reapTicker := time.NewTicker(time.Minute)
+	defer reapTicker.Stop()
 
 	for {
 		w.ProcessAvailable(ctx)
@@ -50,8 +60,37 @@ func (w *Worker) Run(ctx context.Context) error {
 			return nil
 		case <-w.notifyCh:
 		case <-ticker.C:
+		case <-reapTicker.C:
+			_, _ = w.ReapExpiredReviews(ctx)
 		}
 	}
+}
+
+// ReapExpiredReviews moves stale (>24h) in_review transfers to compensating so held funds release safely.
+func (w *Worker) ReapExpiredReviews(ctx context.Context) (int, error) {
+	expired, err := w.queries.ListExpiredReviewTransfers(ctx)
+	if err != nil {
+		return 0, err
+	}
+	reaped := 0
+	for _, t := range expired {
+		if err := postgres.InTx(ctx, w.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+			q := w.queries.WithTx(tx)
+			if _, err := q.AdvanceTransferState(ctx, transferdb.AdvanceTransferStateParams{
+				ID: t.ID, Version: t.Version, State: "compensating",
+				FailureReason: pgtype.Text{String: "review_expired", Valid: true},
+			}); err != nil {
+				return err
+			}
+			return q.InsertTransferStep(ctx, transferdb.InsertTransferStepParams{
+				TransferID: t.ID, Step: "review", Status: "expired",
+				Error: pgtype.Text{String: "review_expired", Valid: true},
+			})
+		}); err == nil {
+			reaped++
+		}
+	}
+	return reaped, nil
 }
 
 // ProcessAvailable drains currently due saga transitions (helpful in deterministic tests too).
@@ -146,12 +185,37 @@ func (w *Worker) stepHold(ctx context.Context, t transferdb.Transfer) error {
 		return w.reschedule(ctx, t, "hold", err)
 	}
 
+	nextState := "funds_held"
+	var failReason pgtype.Text
+	var riskDec *risk.Result
+	if w.risk != nil {
+		dec := w.risk.Evaluate(ctx, t.UserID, t.ID, t.Amount)
+		riskDec = &dec
+		switch dec.Decision {
+		case "review":
+			nextState = "in_review"
+			failReason = pgtype.Text{String: strings.Join(dec.Reasons, ","), Valid: len(dec.Reasons) > 0}
+		case "deny":
+			nextState = "compensating"
+			failReason = pgtype.Text{String: strings.Join(dec.Reasons, ","), Valid: len(dec.Reasons) > 0}
+		}
+	}
+
 	return postgres.InTx(ctx, w.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		q := w.queries.WithTx(tx)
 		if _, err := q.AdvanceTransferState(ctx, transferdb.AdvanceTransferStateParams{
-			ID: t.ID, Version: t.Version, State: "funds_held",
+			ID: t.ID, Version: t.Version, State: nextState, FailureReason: failReason,
 		}); err != nil {
 			return err
+		}
+		if riskDec != nil {
+			if err := q.InsertRiskDecision(ctx, transferdb.InsertRiskDecisionParams{
+				TransferID: t.ID,
+				Decision:   riskDec.Decision,
+				Reasons:    riskDec.Reasons,
+			}); err != nil {
+				return err
+			}
 		}
 		return q.InsertTransferStep(ctx, transferdb.InsertTransferStepParams{
 			TransferID: t.ID, Step: "hold", Status: "succeeded",

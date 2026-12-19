@@ -21,6 +21,14 @@ type Outbox struct {
 	TraceContext []byte             `json:"trace_context"`
 }
 
+type RiskDecision struct {
+	ID         int64     `json:"id"`
+	TransferID uuid.UUID `json:"transfer_id"`
+	Decision   string    `json:"decision"`
+	Reasons    []string  `json:"reasons"`
+	CreatedAt  time.Time `json:"created_at"`
+}
+
 type Transfer struct {
 	ID             uuid.UUID          `json:"id"`
 	UserID         uuid.UUID          `json:"user_id"`

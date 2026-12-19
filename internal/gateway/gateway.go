@@ -59,17 +59,51 @@ func BodyLimit(maxBytes int64) func(http.Handler) http.Handler {
 }
 
 type Server struct {
-	authURL       *url.URL
-	transferURL   *url.URL
-	wallet        walletv1.WalletServiceClient
-	verifier      *authn.Verifier
-	limiter       *ratelimit.Limiter
-	logger        *slog.Logger
-	origins       []string
-	authRateLimit int
-	userRateLimit int
-	authProxy     *httputil.ReverseProxy
-	transferProxy *httputil.ReverseProxy
+	authURL         *url.URL
+	transferURL     *url.URL
+	wallet          walletv1.WalletServiceClient
+	verifier        *authn.Verifier
+	limiter         *ratelimit.Limiter
+	logger          *slog.Logger
+	origins         []string
+	authRateLimit   int
+	userRateLimit   int
+	authProxy       *httputil.ReverseProxy
+	transferProxy   *httputil.ReverseProxy
+	walletHTTPProxy *httputil.ReverseProxy
+	webhookProxy    *httputil.ReverseProxy
+}
+
+func makeReverseProxy(target *url.URL) *httputil.ReverseProxy {
+	return &httputil.ReverseProxy{
+		Transport: otelhttp.NewTransport(http.DefaultTransport),
+		Rewrite: func(pr *httputil.ProxyRequest) {
+			pr.SetURL(target)
+			pr.SetXForwarded()
+			if reqID := logging.RequestID(pr.In.Context()); reqID != "" {
+				pr.Out.Header.Set("X-Request-ID", reqID)
+			}
+		},
+	}
+}
+
+// SetExtraUpstreams configures optional Step 9 HTTP proxies (wallet statements & webhooks).
+func (s *Server) SetExtraUpstreams(walletHTTPURL, webhookURL string) error {
+	if walletHTTPURL != "" {
+		wu, err := url.Parse(walletHTTPURL)
+		if err != nil {
+			return err
+		}
+		s.walletHTTPProxy = makeReverseProxy(wu)
+	}
+	if webhookURL != "" {
+		hu, err := url.Parse(webhookURL)
+		if err != nil {
+			return err
+		}
+		s.webhookProxy = makeReverseProxy(hu)
+	}
+	return nil
 }
 
 // SetAuthRateLimit overrides the default 20 req/min auth edge rate limit.
@@ -95,18 +129,6 @@ func NewServer(authBaseURL, transferBaseURL string, wc walletv1.WalletServiceCli
 	if err != nil {
 		return nil, err
 	}
-	newProxy := func(target *url.URL) *httputil.ReverseProxy {
-		return &httputil.ReverseProxy{
-			Transport: otelhttp.NewTransport(http.DefaultTransport),
-			Rewrite: func(pr *httputil.ProxyRequest) {
-				pr.SetURL(target)
-				pr.SetXForwarded()
-				if reqID := logging.RequestID(pr.In.Context()); reqID != "" {
-					pr.Out.Header.Set("X-Request-ID", reqID)
-				}
-			},
-		}
-	}
 	return &Server{
 		authURL:       u,
 		transferURL:   tu,
@@ -117,8 +139,8 @@ func NewServer(authBaseURL, transferBaseURL string, wc walletv1.WalletServiceCli
 		origins:       allowedOrigins,
 		authRateLimit: 20,
 		userRateLimit: 120,
-		authProxy:     newProxy(u),
-		transferProxy: newProxy(tu),
+		authProxy:     makeReverseProxy(u),
+		transferProxy: makeReverseProxy(tu),
 	}, nil
 }
 
@@ -150,8 +172,18 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /v1/wallets/{id}/balance", protect(s.getBalance))
 	mux.Handle("POST /v1/wallets/{id}/deposits", protect(s.deposit))
 	mux.Handle("GET /v1/wallets/{id}/entries", protect(s.getEntries))
+	mux.Handle("GET /v1/wallets/{id}/statement", protect(s.walletStatement))
+	mux.Handle("POST /v1/fx/quotes", protect(s.quoteFX))
+	mux.Handle("POST /v1/fx/convert", protect(s.convertFX))
 	mux.Handle("POST /v1/transfers", authMW(userRateMW(s.transferProxy)))
 	mux.Handle("GET /v1/transfers/{id}", authMW(userRateMW(s.transferProxy)))
+	mux.Handle("POST /v1/transfers/{id}/approve", authMW(userRateMW(s.transferProxy)))
+	mux.Handle("POST /v1/transfers/{id}/reject", authMW(userRateMW(s.transferProxy)))
+	if s.webhookProxy != nil {
+		mux.Handle("POST /v1/webhooks", authMW(userRateMW(s.webhookProxy)))
+		mux.Handle("GET /v1/webhooks/{id}/deliveries", authMW(userRateMW(s.webhookProxy)))
+		mux.Handle("POST /v1/webhooks/deliveries/{id}/replay", authMW(userRateMW(s.webhookProxy)))
+	}
 
 	return httpx.ChainObserved("gateway", CORSMiddleware(s.origins)(BodyLimit(gatewayBodyLimitBytes)(mux)), s.logger)
 }
@@ -267,6 +299,90 @@ func (s *Server) getEntries(w http.ResponseWriter, r *http.Request) {
 		out["next_cursor"] = resp.GetNextCursor()
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) walletStatement(w http.ResponseWriter, r *http.Request) {
+	if s.walletHTTPProxy == nil {
+		httpx.Error(w, r, s.logger, apperr.Internal(nil))
+		return
+	}
+	// Verify ownership over WalletService gRPC (404 on mismatch) before streaming statement CSV.
+	if _, err := s.wallet.GetWallet(r.Context(), &walletv1.GetWalletRequest{Id: r.PathValue("id")}); err != nil {
+		httpx.Error(w, r, s.logger, grpcx.FromError(err))
+		return
+	}
+	s.walletHTTPProxy.ServeHTTP(w, r)
+}
+
+func (s *Server) quoteFX(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		FromCurrency string `json:"from_currency"`
+		ToCurrency   string `json:"to_currency"`
+		Amount       int64  `json:"amount"`
+	}
+	if err := httpx.DecodeJSON(w, r, &req); err != nil {
+		httpx.Error(w, r, s.logger, err)
+		return
+	}
+	resp, err := s.wallet.QuoteFX(r.Context(), &walletv1.QuoteFXRequest{
+		FromCurrency: req.FromCurrency,
+		ToCurrency:   req.ToCurrency,
+		Amount:       req.Amount,
+	})
+	if err != nil {
+		httpx.Error(w, r, s.logger, grpcx.FromError(err))
+		return
+	}
+	httpx.WriteJSON(w, http.StatusCreated, map[string]any{
+		"quote_id":          resp.GetQuoteId(),
+		"from_currency":     resp.GetFromCurrency(),
+		"to_currency":       resp.GetToCurrency(),
+		"source_amount":     resp.GetSourceAmount(),
+		"fee_amount":        resp.GetFeeAmount(),
+		"net_source_amount": resp.GetNetSourceAmount(),
+		"target_amount":     resp.GetTargetAmount(),
+		"rate_scaled":       resp.GetRateScaled(),
+		"fee_bps":           resp.GetFeeBps(),
+		"expires_at":        resp.GetExpiresAt().AsTime(),
+	})
+}
+
+func (s *Server) convertFX(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		QuoteID      string `json:"quote_id"`
+		FromWalletID string `json:"from_wallet_id"`
+		ToWalletID   string `json:"to_wallet_id"`
+		Amount       int64  `json:"amount"`
+	}
+	if err := httpx.DecodeJSON(w, r, &req); err != nil {
+		httpx.Error(w, r, s.logger, err)
+		return
+	}
+	ctx := r.Context()
+	if ik := r.Header.Get("Idempotency-Key"); ik != "" {
+		ctx = metadata.AppendToOutgoingContext(ctx, grpcx.IdempotencyMeta, ik)
+	}
+	resp, err := s.wallet.ConvertFX(ctx, &walletv1.ConvertFXRequest{
+		QuoteId:      req.QuoteID,
+		FromWalletId: req.FromWalletID,
+		ToWalletId:   req.ToWalletID,
+		Amount:       req.Amount,
+	})
+	if err != nil {
+		httpx.Error(w, r, s.logger, grpcx.FromError(err))
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{
+		"transaction_id": resp.GetTransactionId(),
+		"quote_id":       resp.GetQuoteId(),
+		"from_wallet_id": resp.GetFromWalletId(),
+		"to_wallet_id":   resp.GetToWalletId(),
+		"source_amount":  resp.GetSourceAmount(),
+		"fee_amount":     resp.GetFeeAmount(),
+		"target_amount":  resp.GetTargetAmount(),
+		"from_currency":  resp.GetFromCurrency(),
+		"to_currency":    resp.GetToCurrency(),
+	})
 }
 
 func walletToJSON(w *walletv1.Wallet) map[string]any {

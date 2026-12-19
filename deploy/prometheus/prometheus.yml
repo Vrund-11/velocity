@@ -18,3 +18,6 @@ scrape_configs:
   - job_name: notification
     static_configs:
       - targets: ["host.docker.internal:8084"]
+  - job_name: webhook
+    static_configs:
+      - targets: ["host.docker.internal:8085"]

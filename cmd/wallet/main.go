@@ -87,6 +87,7 @@ func run(ctx context.Context, env, addr, grpcAddr, dsn, redisAddr, natsURL, pubK
 	idemStore := idempotency.NewStore(pool, cache, logger)
 	pgStore := wallet.NewPGStore(pool)
 	svc := wallet.NewService(pgStore)
+	go wallet.StartReconciler(ctx, pool, logger)
 	h := wallet.NewHandler(svc, logger, idemStore.Middleware)
 
 	hm := health.NewManager(health.DrainDelayFromEnv())

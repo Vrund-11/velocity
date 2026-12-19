@@ -25,6 +25,8 @@ const (
 	WalletService_Deposit_FullMethodName      = "/wallet.v1.WalletService/Deposit"
 	WalletService_GetEntries_FullMethodName   = "/wallet.v1.WalletService/GetEntries"
 	WalletService_Transfer_FullMethodName     = "/wallet.v1.WalletService/Transfer"
+	WalletService_QuoteFX_FullMethodName      = "/wallet.v1.WalletService/QuoteFX"
+	WalletService_ConvertFX_FullMethodName    = "/wallet.v1.WalletService/ConvertFX"
 )
 
 // WalletServiceClient is the client API for WalletService service.
@@ -37,6 +39,8 @@ type WalletServiceClient interface {
 	Deposit(ctx context.Context, in *DepositRequest, opts ...grpc.CallOption) (*DepositResponse, error)
 	GetEntries(ctx context.Context, in *GetEntriesRequest, opts ...grpc.CallOption) (*GetEntriesResponse, error)
 	Transfer(ctx context.Context, in *TransferRequest, opts ...grpc.CallOption) (*TransferResponse, error)
+	QuoteFX(ctx context.Context, in *QuoteFXRequest, opts ...grpc.CallOption) (*QuoteFXResponse, error)
+	ConvertFX(ctx context.Context, in *ConvertFXRequest, opts ...grpc.CallOption) (*ConvertFXResponse, error)
 }
 
 type walletServiceClient struct {
@@ -107,6 +111,26 @@ func (c *walletServiceClient) Transfer(ctx context.Context, in *TransferRequest,
 	return out, nil
 }
 
+func (c *walletServiceClient) QuoteFX(ctx context.Context, in *QuoteFXRequest, opts ...grpc.CallOption) (*QuoteFXResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(QuoteFXResponse)
+	err := c.cc.Invoke(ctx, WalletService_QuoteFX_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *walletServiceClient) ConvertFX(ctx context.Context, in *ConvertFXRequest, opts ...grpc.CallOption) (*ConvertFXResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ConvertFXResponse)
+	err := c.cc.Invoke(ctx, WalletService_ConvertFX_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // WalletServiceServer is the server API for WalletService service.
 // All implementations must embed UnimplementedWalletServiceServer
 // for forward compatibility.
@@ -117,6 +141,8 @@ type WalletServiceServer interface {
 	Deposit(context.Context, *DepositRequest) (*DepositResponse, error)
 	GetEntries(context.Context, *GetEntriesRequest) (*GetEntriesResponse, error)
 	Transfer(context.Context, *TransferRequest) (*TransferResponse, error)
+	QuoteFX(context.Context, *QuoteFXRequest) (*QuoteFXResponse, error)
+	ConvertFX(context.Context, *ConvertFXRequest) (*ConvertFXResponse, error)
 	mustEmbedUnimplementedWalletServiceServer()
 }
 
@@ -144,6 +170,12 @@ func (UnimplementedWalletServiceServer) GetEntries(context.Context, *GetEntriesR
 }
 func (UnimplementedWalletServiceServer) Transfer(context.Context, *TransferRequest) (*TransferResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method Transfer not implemented")
+}
+func (UnimplementedWalletServiceServer) QuoteFX(context.Context, *QuoteFXRequest) (*QuoteFXResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method QuoteFX not implemented")
+}
+func (UnimplementedWalletServiceServer) ConvertFX(context.Context, *ConvertFXRequest) (*ConvertFXResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ConvertFX not implemented")
 }
 func (UnimplementedWalletServiceServer) mustEmbedUnimplementedWalletServiceServer() {}
 func (UnimplementedWalletServiceServer) testEmbeddedByValue()                       {}
@@ -274,6 +306,42 @@ func _WalletService_Transfer_Handler(srv interface{}, ctx context.Context, dec f
 	return interceptor(ctx, in, info, handler)
 }
 
+func _WalletService_QuoteFX_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(QuoteFXRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(WalletServiceServer).QuoteFX(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: WalletService_QuoteFX_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(WalletServiceServer).QuoteFX(ctx, req.(*QuoteFXRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _WalletService_ConvertFX_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ConvertFXRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(WalletServiceServer).ConvertFX(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: WalletService_ConvertFX_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(WalletServiceServer).ConvertFX(ctx, req.(*ConvertFXRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // WalletService_ServiceDesc is the grpc.ServiceDesc for WalletService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -304,6 +372,14 @@ var WalletService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "Transfer",
 			Handler:    _WalletService_Transfer_Handler,
+		},
+		{
+			MethodName: "QuoteFX",
+			Handler:    _WalletService_QuoteFX_Handler,
+		},
+		{
+			MethodName: "ConvertFX",
+			Handler:    _WalletService_ConvertFX_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

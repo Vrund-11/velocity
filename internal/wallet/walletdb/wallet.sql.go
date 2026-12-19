@@ -13,6 +13,44 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const createFXQuote = `-- name: CreateFXQuote :one
+INSERT INTO fx_quotes (id, user_id, from_currency, to_currency, rate_scaled, fee_bps, expires_at)
+VALUES ($1, $2, $3, $4, $5, $6, now() + interval '30 seconds')
+RETURNING id, user_id, from_currency, to_currency, rate_scaled, fee_bps, expires_at, used_at
+`
+
+type CreateFXQuoteParams struct {
+	ID           uuid.UUID `json:"id"`
+	UserID       uuid.UUID `json:"user_id"`
+	FromCurrency string    `json:"from_currency"`
+	ToCurrency   string    `json:"to_currency"`
+	RateScaled   int64     `json:"rate_scaled"`
+	FeeBps       int32     `json:"fee_bps"`
+}
+
+func (q *Queries) CreateFXQuote(ctx context.Context, arg CreateFXQuoteParams) (FxQuote, error) {
+	row := q.db.QueryRow(ctx, createFXQuote,
+		arg.ID,
+		arg.UserID,
+		arg.FromCurrency,
+		arg.ToCurrency,
+		arg.RateScaled,
+		arg.FeeBps,
+	)
+	var i FxQuote
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.FromCurrency,
+		&i.ToCurrency,
+		&i.RateScaled,
+		&i.FeeBps,
+		&i.ExpiresAt,
+		&i.UsedAt,
+	)
+	return i, err
+}
+
 const createHold = `-- name: CreateHold :one
 INSERT INTO holds (id, wallet_id, amount, currency, status)
 VALUES ($1, $2, $3, $4, 'held')
@@ -92,6 +130,65 @@ func (q *Queries) CreateWalletAccount(ctx context.Context, arg CreateWalletAccou
 		&i.NormalBalance,
 		&i.Kind,
 		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const getFXQuoteForUpdate = `-- name: GetFXQuoteForUpdate :one
+SELECT id, user_id, from_currency, to_currency, rate_scaled, fee_bps, expires_at, used_at, (expires_at > now()) AS valid_now
+FROM fx_quotes
+WHERE id = $1
+FOR UPDATE
+`
+
+type GetFXQuoteForUpdateRow struct {
+	ID           uuid.UUID          `json:"id"`
+	UserID       uuid.UUID          `json:"user_id"`
+	FromCurrency string             `json:"from_currency"`
+	ToCurrency   string             `json:"to_currency"`
+	RateScaled   int64              `json:"rate_scaled"`
+	FeeBps       int32              `json:"fee_bps"`
+	ExpiresAt    time.Time          `json:"expires_at"`
+	UsedAt       pgtype.Timestamptz `json:"used_at"`
+	ValidNow     bool               `json:"valid_now"`
+}
+
+func (q *Queries) GetFXQuoteForUpdate(ctx context.Context, id uuid.UUID) (GetFXQuoteForUpdateRow, error) {
+	row := q.db.QueryRow(ctx, getFXQuoteForUpdate, id)
+	var i GetFXQuoteForUpdateRow
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.FromCurrency,
+		&i.ToCurrency,
+		&i.RateScaled,
+		&i.FeeBps,
+		&i.ExpiresAt,
+		&i.UsedAt,
+		&i.ValidNow,
+	)
+	return i, err
+}
+
+const getFXRate = `-- name: GetFXRate :one
+SELECT base_currency, quote_currency, rate_scaled, updated_at
+FROM fx_rates
+WHERE base_currency = $1 AND quote_currency = $2
+`
+
+type GetFXRateParams struct {
+	BaseCurrency  string `json:"base_currency"`
+	QuoteCurrency string `json:"quote_currency"`
+}
+
+func (q *Queries) GetFXRate(ctx context.Context, arg GetFXRateParams) (FxRate, error) {
+	row := q.db.QueryRow(ctx, getFXRate, arg.BaseCurrency, arg.QuoteCurrency)
+	var i FxRate
+	err := row.Scan(
+		&i.BaseCurrency,
+		&i.QuoteCurrency,
+		&i.RateScaled,
+		&i.UpdatedAt,
 	)
 	return i, err
 }
@@ -234,6 +331,62 @@ func (q *Queries) InsertEntry(ctx context.Context, arg InsertEntryParams) (Entry
 	return i, err
 }
 
+const listEntriesForStatement = `-- name: ListEntriesForStatement :many
+SELECT e.id, e.transaction_id, t.description, e.direction, e.amount, e.currency, e.created_at
+FROM entries e
+JOIN transactions t ON t.id = e.transaction_id
+JOIN accounts a ON a.id = e.account_id
+WHERE e.account_id = $1
+  AND a.kind = 'wallet'
+  AND e.created_at >= $2::timestamptz
+  AND e.created_at <= $3::timestamptz
+ORDER BY e.id ASC
+`
+
+type ListEntriesForStatementParams struct {
+	AccountID uuid.UUID `json:"account_id"`
+	FromAt    time.Time `json:"from_at"`
+	ToAt      time.Time `json:"to_at"`
+}
+
+type ListEntriesForStatementRow struct {
+	ID            int64          `json:"id"`
+	TransactionID uuid.UUID      `json:"transaction_id"`
+	Description   string         `json:"description"`
+	Direction     EntryDirection `json:"direction"`
+	Amount        int64          `json:"amount"`
+	Currency      string         `json:"currency"`
+	CreatedAt     time.Time      `json:"created_at"`
+}
+
+func (q *Queries) ListEntriesForStatement(ctx context.Context, arg ListEntriesForStatementParams) ([]ListEntriesForStatementRow, error) {
+	rows, err := q.db.Query(ctx, listEntriesForStatement, arg.AccountID, arg.FromAt, arg.ToAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListEntriesForStatementRow
+	for rows.Next() {
+		var i ListEntriesForStatementRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.TransactionID,
+			&i.Description,
+			&i.Direction,
+			&i.Amount,
+			&i.Currency,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listWalletEntriesKeyset = `-- name: ListWalletEntriesKeyset :many
 SELECT e.id, e.transaction_id, e.direction, e.amount, e.currency, e.created_at
 FROM entries e
@@ -319,6 +472,17 @@ func (q *Queries) LockAccountForUpdate(ctx context.Context, id uuid.UUID) (LockA
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const markFXQuoteUsed = `-- name: MarkFXQuoteUsed :exec
+UPDATE fx_quotes
+SET used_at = now()
+WHERE id = $1
+`
+
+func (q *Queries) MarkFXQuoteUsed(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, markFXQuoteUsed, id)
+	return err
 }
 
 const markHoldCaptured = `-- name: MarkHoldCaptured :one

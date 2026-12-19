@@ -82,6 +82,13 @@ var (
 			Help: "Total events routed to notification dead_letters.",
 		},
 	)
+
+	reconciliationDiscrepancies = prometheus.NewGauge(
+		prometheus.GaugeOpts{
+			Name: "reconciliation_discrepancies",
+			Help: "Number of ledger or outbox discrepancies found by the latest reconciliation run.",
+		},
+	)
 )
 
 func ensureMetricsRegistered() {
@@ -94,6 +101,7 @@ func ensureMetricsRegistered() {
 			outboxPendingEvents,
 			outboxOldestAgeSeconds,
 			notificationDeadLettersTotal,
+			reconciliationDiscrepancies,
 		)
 	})
 }
@@ -278,4 +286,10 @@ func RecordOutboxLag(service string, pending int, oldestAgeSeconds float64) {
 func RecordDeadLetter() {
 	ensureMetricsRegistered()
 	notificationDeadLettersTotal.Inc()
+}
+
+// RecordReconciliationDiscrepancies sets the latest reconciliation discrepancy count.
+func RecordReconciliationDiscrepancies(n int) {
+	ensureMetricsRegistered()
+	reconciliationDiscrepancies.Set(float64(n))
 }

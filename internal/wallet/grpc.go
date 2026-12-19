@@ -281,3 +281,89 @@ func (g *GRPCServer) Transfer(ctx context.Context, req *walletv1.TransferRequest
 		CreatedAt:     timestamppb.New(res.CreatedAt),
 	}, nil
 }
+
+func (g *GRPCServer) QuoteFX(ctx context.Context, req *walletv1.QuoteFXRequest) (*walletv1.QuoteFXResponse, error) {
+	callerID, err := callerIDFromCtx(ctx)
+	if err != nil {
+		return nil, err
+	}
+	pgStore, ok := g.svc.store.(*PGStore)
+	if !ok {
+		return nil, apperr.Internal(fmt.Errorf("fx requires pg store"))
+	}
+	q, err := pgStore.CreateFXQuote(ctx, callerID, req.GetFromCurrency(), req.GetToCurrency(), req.GetAmount())
+	if err != nil {
+		return nil, err
+	}
+	return &walletv1.QuoteFXResponse{
+		QuoteId:         q.QuoteID.String(),
+		FromCurrency:    q.FromCurrency,
+		ToCurrency:      q.ToCurrency,
+		SourceAmount:    q.SourceAmount,
+		FeeAmount:       q.FeeAmount,
+		NetSourceAmount: q.NetSourceAmount,
+		TargetAmount:    q.TargetAmount,
+		RateScaled:      q.RateScaled,
+		FeeBps:          q.FeeBps,
+		ExpiresAt:       timestamppb.New(q.ExpiresAt),
+	}, nil
+}
+
+func (g *GRPCServer) ConvertFX(ctx context.Context, req *walletv1.ConvertFXRequest) (*walletv1.ConvertFXResponse, error) {
+	callerID, err := callerIDFromCtx(ctx)
+	if err != nil {
+		return nil, err
+	}
+	pgStore, ok := g.svc.store.(*PGStore)
+	if !ok {
+		return nil, apperr.Internal(fmt.Errorf("fx requires pg store"))
+	}
+	qID, err1 := uuid.Parse(req.GetQuoteId())
+	fromID, err2 := uuid.Parse(req.GetFromWalletId())
+	toID, err3 := uuid.Parse(req.GetToWalletId())
+	if err1 != nil || err2 != nil || err3 != nil {
+		return nil, apperr.Validation("invalid UUID parameter", map[string]string{"ids": "quote_id, from_wallet_id, and to_wallet_id must be valid UUIDs"})
+	}
+
+	execConvert := func(txCtx context.Context) (FXConvertResult, error) {
+		return pgStore.ConvertFX(txCtx, callerID, qID, fromID, toID, req.GetAmount())
+	}
+
+	var res FXConvertResult
+	idemKey := idemKeyFromMetadata(ctx)
+	if g.idem != nil && idemKey != "" {
+		rawReq, _ := json.Marshal(req)
+		scope := fmt.Sprintf("grpc:ConvertFX:%s", callerID.String())
+		fp := idempotency.Fingerprint("GRPC", scope, rawReq)
+		rawResp, _, err := g.idem.ExecuteJSON(ctx, scope, idemKey, fp, func(txCtx context.Context) ([]byte, error) {
+			r, err := execConvert(txCtx)
+			if err != nil {
+				return nil, err
+			}
+			return json.Marshal(r)
+		})
+		if err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(rawResp, &res); err != nil {
+			return nil, apperr.Internal(err)
+		}
+	} else {
+		res, err = execConvert(ctx)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	return &walletv1.ConvertFXResponse{
+		TransactionId: res.TransactionID.String(),
+		QuoteId:       res.QuoteID.String(),
+		FromWalletId:  res.FromWalletID.String(),
+		ToWalletId:    res.ToWalletID.String(),
+		SourceAmount:  res.SourceAmount,
+		FeeAmount:     res.FeeAmount,
+		TargetAmount:  res.TargetAmount,
+		FromCurrency:  res.FromCurrency,
+		ToCurrency:    res.ToCurrency,
+	}, nil
+}

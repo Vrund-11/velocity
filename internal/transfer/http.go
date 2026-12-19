@@ -25,6 +25,8 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	authMW := authn.HTTPMiddleware(h.verifier, h.logger)
 	mux.Handle("POST /v1/transfers", authMW(http.HandlerFunc(h.initiate)))
 	mux.Handle("GET /v1/transfers/{id}", authMW(http.HandlerFunc(h.getTransfer)))
+	mux.Handle("POST /v1/transfers/{id}/approve", authMW(http.HandlerFunc(h.approveTransfer)))
+	mux.Handle("POST /v1/transfers/{id}/reject", authMW(http.HandlerFunc(h.rejectTransfer)))
 }
 
 type initiateReq struct {
@@ -90,6 +92,33 @@ func (h *Handler) getTransfer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	view, err := h.svc.GetTransfer(r.Context(), caller.UserID, id)
+	if err != nil {
+		httpx.Error(w, r, h.logger, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, view)
+}
+
+func (h *Handler) approveTransfer(w http.ResponseWriter, r *http.Request) {
+	h.reviewTransfer(w, r, true)
+}
+
+func (h *Handler) rejectTransfer(w http.ResponseWriter, r *http.Request) {
+	h.reviewTransfer(w, r, false)
+}
+
+func (h *Handler) reviewTransfer(w http.ResponseWriter, r *http.Request, approve bool) {
+	caller, ok := authn.CallerFromContext(r.Context())
+	if !ok {
+		httpx.Error(w, r, h.logger, apperr.Unauthenticated("unauthenticated", "authenticated user required"))
+		return
+	}
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		httpx.Error(w, r, h.logger, apperr.Validation("invalid id", map[string]string{"id": "must be a valid UUID"}))
+		return
+	}
+	view, err := h.svc.ReviewTransfer(r.Context(), caller.UserID, id, approve, "")
 	if err != nil {
 		httpx.Error(w, r, h.logger, err)
 		return

@@ -124,6 +124,24 @@ type Entry struct {
 	CreatedAt     time.Time      `json:"created_at"`
 }
 
+type FxQuote struct {
+	ID           uuid.UUID          `json:"id"`
+	UserID       uuid.UUID          `json:"user_id"`
+	FromCurrency string             `json:"from_currency"`
+	ToCurrency   string             `json:"to_currency"`
+	RateScaled   int64              `json:"rate_scaled"`
+	FeeBps       int32              `json:"fee_bps"`
+	ExpiresAt    time.Time          `json:"expires_at"`
+	UsedAt       pgtype.Timestamptz `json:"used_at"`
+}
+
+type FxRate struct {
+	BaseCurrency  string    `json:"base_currency"`
+	QuoteCurrency string    `json:"quote_currency"`
+	RateScaled    int64     `json:"rate_scaled"`
+	UpdatedAt     time.Time `json:"updated_at"`
+}
+
 type Hold struct {
 	ID        uuid.UUID          `json:"id"`
 	WalletID  uuid.UUID          `json:"wallet_id"`
@@ -145,6 +163,15 @@ type IdempotencyKey struct {
 	LockedAt     time.Time          `json:"locked_at"`
 	CompletedAt  pgtype.Timestamptz `json:"completed_at"`
 	ExpiresAt    time.Time          `json:"expires_at"`
+}
+
+type JobRun struct {
+	Job           string             `json:"job"`
+	Slot          time.Time          `json:"slot"`
+	Status        string             `json:"status"`
+	Discrepancies int32              `json:"discrepancies"`
+	StartedAt     time.Time          `json:"started_at"`
+	FinishedAt    pgtype.Timestamptz `json:"finished_at"`
 }
 
 type Outbox struct {

@@ -214,6 +214,22 @@ func (q *Queries) GetTransferByUserAndKey(ctx context.Context, arg GetTransferBy
 	return i, err
 }
 
+const insertRiskDecision = `-- name: InsertRiskDecision :exec
+INSERT INTO risk_decisions (transfer_id, decision, reasons)
+VALUES ($1, $2, $3)
+`
+
+type InsertRiskDecisionParams struct {
+	TransferID uuid.UUID `json:"transfer_id"`
+	Decision   string    `json:"decision"`
+	Reasons    []string  `json:"reasons"`
+}
+
+func (q *Queries) InsertRiskDecision(ctx context.Context, arg InsertRiskDecisionParams) error {
+	_, err := q.db.Exec(ctx, insertRiskDecision, arg.TransferID, arg.Decision, arg.Reasons)
+	return err
+}
+
 const insertTransferStep = `-- name: InsertTransferStep :exec
 INSERT INTO transfer_steps (transfer_id, step, status, error)
 VALUES ($1, $2, $3, $4)
@@ -234,6 +250,51 @@ func (q *Queries) InsertTransferStep(ctx context.Context, arg InsertTransferStep
 		arg.Error,
 	)
 	return err
+}
+
+const listExpiredReviewTransfers = `-- name: ListExpiredReviewTransfers :many
+SELECT id, user_id, from_wallet_id, to_wallet_id, amount, currency, description, idempotency_key, state, version, next_attempt_at, lease_until, failure_reason, created_at, updated_at, trace_context
+FROM transfers
+WHERE state = 'in_review'
+  AND updated_at < now() - interval '24 hours'
+LIMIT 50
+`
+
+func (q *Queries) ListExpiredReviewTransfers(ctx context.Context) ([]Transfer, error) {
+	rows, err := q.db.Query(ctx, listExpiredReviewTransfers)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Transfer
+	for rows.Next() {
+		var i Transfer
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.FromWalletID,
+			&i.ToWalletID,
+			&i.Amount,
+			&i.Currency,
+			&i.Description,
+			&i.IdempotencyKey,
+			&i.State,
+			&i.Version,
+			&i.NextAttemptAt,
+			&i.LeaseUntil,
+			&i.FailureReason,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.TraceContext,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const rescheduleTransfer = `-- name: RescheduleTransfer :exec
@@ -261,4 +322,52 @@ func (q *Queries) RescheduleTransfer(ctx context.Context, arg RescheduleTransfer
 		arg.FailureReason,
 	)
 	return err
+}
+
+const transitionReviewTransfer = `-- name: TransitionReviewTransfer :one
+UPDATE transfers
+SET state = $3,
+    version = version + 1,
+    lease_until = NULL,
+    next_attempt_at = now(),
+    failure_reason = $4,
+    updated_at = now()
+WHERE id = $1 AND user_id = $2 AND state = 'in_review'
+RETURNING id, user_id, from_wallet_id, to_wallet_id, amount, currency, description, idempotency_key, state, version, next_attempt_at, lease_until, failure_reason, created_at, updated_at, trace_context
+`
+
+type TransitionReviewTransferParams struct {
+	ID            uuid.UUID   `json:"id"`
+	UserID        uuid.UUID   `json:"user_id"`
+	State         string      `json:"state"`
+	FailureReason pgtype.Text `json:"failure_reason"`
+}
+
+func (q *Queries) TransitionReviewTransfer(ctx context.Context, arg TransitionReviewTransferParams) (Transfer, error) {
+	row := q.db.QueryRow(ctx, transitionReviewTransfer,
+		arg.ID,
+		arg.UserID,
+		arg.State,
+		arg.FailureReason,
+	)
+	var i Transfer
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.FromWalletID,
+		&i.ToWalletID,
+		&i.Amount,
+		&i.Currency,
+		&i.Description,
+		&i.IdempotencyKey,
+		&i.State,
+		&i.Version,
+		&i.NextAttemptAt,
+		&i.LeaseUntil,
+		&i.FailureReason,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.TraceContext,
+	)
+	return i, err
 }

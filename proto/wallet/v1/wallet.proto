@@ -13,6 +13,8 @@ service WalletService {
   rpc Deposit(DepositRequest) returns (DepositResponse);
   rpc GetEntries(GetEntriesRequest) returns (GetEntriesResponse);
   rpc Transfer(TransferRequest) returns (TransferResponse);
+  rpc QuoteFX(QuoteFXRequest) returns (QuoteFXResponse);
+  rpc ConvertFX(ConvertFXRequest) returns (ConvertFXResponse);
 }
 
 service HoldService {
@@ -141,4 +143,42 @@ message TransferResponse {
   string currency = 5;
   string description = 6;
   google.protobuf.Timestamp created_at = 7;
+}
+
+message QuoteFXRequest {
+  string from_currency = 1;
+  string to_currency = 2;
+  int64 amount = 3;
+}
+
+message QuoteFXResponse {
+  string quote_id = 1;
+  string from_currency = 2;
+  string to_currency = 3;
+  int64 source_amount = 4;
+  int64 fee_amount = 5;
+  int64 net_source_amount = 6;
+  int64 target_amount = 7;
+  int64 rate_scaled = 8;
+  int32 fee_bps = 9;
+  google.protobuf.Timestamp expires_at = 10;
+}
+
+message ConvertFXRequest {
+  string quote_id = 1;
+  string from_wallet_id = 2;
+  string to_wallet_id = 3;
+  int64 amount = 4;
+}
+
+message ConvertFXResponse {
+  string transaction_id = 1;
+  string quote_id = 2;
+  string from_wallet_id = 3;
+  string to_wallet_id = 4;
+  int64 source_amount = 5;
+  int64 fee_amount = 6;
+  int64 target_amount = 7;
+  string from_currency = 8;
+  string to_currency = 9;
 }

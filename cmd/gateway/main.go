@@ -45,6 +45,8 @@ func main() {
 	otelEndpoint := l.String("OTEL_EXPORTER_OTLP_ENDPOINT", "")
 	authURL := l.String("AUTH_URL", "http://localhost:8082")
 	transferURL := l.String("TRANSFER_URL", "http://localhost:8083")
+	walletHTTPURL := l.String("WALLET_HTTP_URL", "http://localhost:8081")
+	webhookURL := l.String("WEBHOOK_URL", "http://localhost:8085")
 	walletGRPC := l.String("WALLET_GRPC_ADDR", "localhost:9081")
 	redisAddr := l.String("REDIS_ADDR", "localhost:6379")
 	originsRaw := l.String("CORS_ORIGINS", "http://localhost:3000")
@@ -106,6 +108,10 @@ func main() {
 	}
 	srvLogic.SetAuthRateLimit(authRate)
 	srvLogic.SetUserRateLimit(userRate)
+	if err := srvLogic.SetExtraUpstreams(walletHTTPURL, webhookURL); err != nil {
+		logger.Error("configure extra gateway upstreams", "err", err)
+		os.Exit(1)
+	}
 
 	hm := health.NewManager(health.DrainDelayFromEnv())
 	srv := &http.Server{

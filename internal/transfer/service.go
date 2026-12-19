@@ -186,3 +186,60 @@ func (s *Service) GetTransfer(ctx context.Context, userID, transferID uuid.UUID)
 	}
 	return toView(row), nil
 }
+
+// ReviewTransfer transitions an in_review transfer to funds_held (approve) or compensating (reject).
+func (s *Service) ReviewTransfer(ctx context.Context, userID, transferID uuid.UUID, approve bool, reason string) (TransferView, error) {
+	targetState := "compensating"
+	stepStatus := "rejected"
+	var failReason pgtype.Text
+	if approve {
+		targetState = "funds_held"
+		stepStatus = "approved"
+	} else {
+		if strings.TrimSpace(reason) == "" {
+			reason = "rejected_by_reviewer"
+		}
+		failReason = pgtype.Text{String: reason, Valid: true}
+	}
+
+	var out TransferView
+	err := postgres.InTx(ctx, s.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		q := s.queries.WithTx(tx)
+		cur, err := q.GetTransferByIDForUser(ctx, transferdb.GetTransferByIDForUserParams{
+			ID: transferID, UserID: userID,
+		})
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return apperr.NotFound("transfer_not_found", "transfer not found")
+			}
+			return apperr.Internal(err)
+		}
+		if cur.State != "in_review" {
+			return apperr.Conflict("invalid_state", "transfer is not in_review")
+		}
+		updated, err := q.TransitionReviewTransfer(ctx, transferdb.TransitionReviewTransferParams{
+			ID:            transferID,
+			UserID:        userID,
+			State:         targetState,
+			FailureReason: failReason,
+		})
+		if err != nil {
+			return apperr.Conflict("invalid_state", "transfer review state changed concurrently")
+		}
+		if err := q.InsertTransferStep(ctx, transferdb.InsertTransferStepParams{
+			TransferID: transferID,
+			Step:       "review",
+			Status:     stepStatus,
+			Error:      failReason,
+		}); err != nil {
+			return apperr.Internal(err)
+		}
+		out = toView(updated)
+		return nil
+	})
+	if err != nil {
+		return TransferView{}, err
+	}
+	s.NotifyWorker()
+	return out, nil
+}

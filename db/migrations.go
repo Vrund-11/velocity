@@ -13,7 +13,7 @@ import (
 
 // Migrations bundles all service SQL migrations so binaries and tests can apply them without local SQL files.
 //
-//go:embed wallet/migrations/*.sql auth/migrations/*.sql transfer/migrations/*.sql notification/migrations/*.sql
+//go:embed wallet/migrations/*.sql auth/migrations/*.sql transfer/migrations/*.sql notification/migrations/*.sql webhook/migrations/*.sql
 var Migrations embed.FS
 
 // MigrateService applies all pending up migrations for service against dsn.

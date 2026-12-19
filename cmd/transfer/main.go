@@ -9,8 +9,11 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
+
+	"github.com/redis/go-redis/v9"
 
 	"github.com/vrundupadhyay/payments/db"
 	"github.com/vrundupadhyay/payments/internal/platform/authn"
@@ -21,8 +24,10 @@ import (
 	"github.com/vrundupadhyay/payments/internal/platform/natsx"
 	"github.com/vrundupadhyay/payments/internal/platform/outbox"
 	"github.com/vrundupadhyay/payments/internal/platform/postgres"
+	redisx "github.com/vrundupadhyay/payments/internal/platform/redis"
 	"github.com/vrundupadhyay/payments/internal/platform/telemetry"
 	"github.com/vrundupadhyay/payments/internal/transfer"
+	"github.com/vrundupadhyay/payments/internal/transfer/risk"
 	"github.com/vrundupadhyay/payments/internal/wallet/walletclient"
 )
 
@@ -46,6 +51,12 @@ func main() {
 	otelEndpoint := l.String("OTEL_EXPORTER_OTLP_ENDPOINT", "")
 	walletGRPC := l.String("WALLET_GRPC_ADDR", "localhost:9081")
 	natsURL := l.String("NATS_URL", "nats://localhost:4222")
+	redisAddr := l.String("REDIS_ADDR", "localhost:6379")
+	riskCfg := risk.DefaultConfig()
+	riskCfg.ReviewAmount = config.Parse(l, "RISK_REVIEW_AMOUNT", riskCfg.ReviewAmount, func(s string) (int64, error) { return strconv.ParseInt(s, 10, 64) })
+	riskCfg.DenyAmount = config.Parse(l, "RISK_DENY_AMOUNT", riskCfg.DenyAmount, func(s string) (int64, error) { return strconv.ParseInt(s, 10, 64) })
+	riskCfg.HourlyMaxCount = config.Parse(l, "RISK_HOURLY_MAX_COUNT", riskCfg.HourlyMaxCount, func(s string) (int64, error) { return strconv.ParseInt(s, 10, 64) })
+	riskCfg.HourlyMaxAmount = config.Parse(l, "RISK_HOURLY_MAX_AMOUNT", riskCfg.HourlyMaxAmount, func(s string) (int64, error) { return strconv.ParseInt(s, 10, 64) })
 	var dsn, pubKeySpec string
 	if env == "prod" {
 		dsn = l.Required("DB_DSN")
@@ -116,8 +127,20 @@ func main() {
 		go func() { _ = relay.Run(ctx) }()
 	}
 
+	var rc *redis.Client
+	if redisAddr != "" {
+		var rErr error
+		rc, rErr = redisx.NewClient(ctx, redisAddr)
+		if rErr != nil {
+			logger.Warn("redis unavailable; risk engine will fail-to-review", "addr", redisAddr, "err", rErr)
+			rc = redis.NewClient(&redis.Options{Addr: redisAddr, DialTimeout: 250 * time.Millisecond})
+		}
+		defer func() { _ = rc.Close() }()
+	}
+	riskEng := risk.NewEngine(rc, riskCfg)
+
 	svc := transfer.NewService(pool, walletclient.NewClient(conn))
-	worker := transfer.NewWorker(svc, walletclient.NewHoldClient(conn), logger)
+	worker := transfer.NewWorker(svc, walletclient.NewHoldClient(conn), logger, riskEng)
 	go func() { _ = worker.Run(ctx) }()
 
 	hm := health.NewManager(health.DrainDelayFromEnv())

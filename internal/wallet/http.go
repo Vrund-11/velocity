@@ -38,6 +38,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/wallets/{id}/balance", h.getBalance)
 	mux.Handle("POST /v1/wallets/{id}/deposits", h.withIdem(h.deposit))
 	mux.HandleFunc("GET /v1/wallets/{id}/entries", h.listEntries)
+	mux.HandleFunc("GET /v1/wallets/{id}/statement", h.streamStatement)
 	mux.Handle("POST /v1/transfers", h.withIdem(h.transfer))
 }
 

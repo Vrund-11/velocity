@@ -229,6 +229,7 @@ services:
       DB_DSN: postgres://payments:payments@postgres:5432/transfer?sslmode=disable
       WALLET_GRPC_ADDR: wallet:9081
       NATS_URL: nats://nats:4222
+      REDIS_ADDR: redis:6379
       JWT_PUBLIC_KEY: /secrets/dev-public.pem
       DRAIN_DELAY: ${DRAIN_DELAY:-5s}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
@@ -242,6 +243,8 @@ services:
       wallet:
         condition: service_healthy
       nats:
+        condition: service_healthy
+      redis:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "/app", "-healthcheck"]
@@ -299,7 +302,9 @@ services:
       METRICS_ADDR: ":9080"
       AUTH_URL: http://auth:8082
       WALLET_GRPC_ADDR: wallet:9081
+      WALLET_HTTP_URL: http://wallet:8081
       TRANSFER_URL: http://transfer:8083
+      WEBHOOK_URL: http://webhook:8085
       REDIS_ADDR: redis:6379
       JWT_PUBLIC_KEY: /secrets/dev-public.pem
       RATE_LIMIT_AUTH_PER_MIN: ${RATE_LIMIT_AUTH_PER_MIN:-20}
@@ -318,7 +323,58 @@ services:
         condition: service_healthy
       transfer:
         condition: service_healthy
+      webhook:
+        condition: service_healthy
       redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "/app", "-healthcheck"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+
+  webhook-migrate:
+    profiles: ["app"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE: webhook
+        VERSION: ${VERSION:-dev}
+    environment:
+      APP_ENV: prod
+      DB_DSN: postgres://payments:payments@postgres:5432/webhook?sslmode=disable
+    command: ["-migrate"]
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  webhook:
+    profiles: ["app"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE: webhook
+        VERSION: ${VERSION:-dev}
+    environment:
+      APP_ENV: prod
+      HTTP_ADDR: ":8085"
+      DB_DSN: postgres://payments:payments@postgres:5432/webhook?sslmode=disable
+      NATS_URL: nats://nats:4222
+      JWT_PUBLIC_KEY: /secrets/dev-public.pem
+      DRAIN_DELAY: ${DRAIN_DELAY:-5s}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+    ports:
+      - "8085:8085"
+    volumes:
+      - ./secrets:/secrets:ro
+    depends_on:
+      webhook-migrate:
+        condition: service_completed_successfully
+      nats:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "/app", "-healthcheck"]

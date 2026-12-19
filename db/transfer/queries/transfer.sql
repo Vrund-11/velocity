@@ -53,3 +53,25 @@ WHERE id = $1 AND version = $2;
 -- name: InsertTransferStep :exec
 INSERT INTO transfer_steps (transfer_id, step, status, error)
 VALUES ($1, $2, $3, $4);
+
+-- name: InsertRiskDecision :exec
+INSERT INTO risk_decisions (transfer_id, decision, reasons)
+VALUES ($1, $2, $3);
+
+-- name: TransitionReviewTransfer :one
+UPDATE transfers
+SET state = $3,
+    version = version + 1,
+    lease_until = NULL,
+    next_attempt_at = now(),
+    failure_reason = $4,
+    updated_at = now()
+WHERE id = $1 AND user_id = $2 AND state = 'in_review'
+RETURNING *;
+
+-- name: ListExpiredReviewTransfers :many
+SELECT *
+FROM transfers
+WHERE state = 'in_review'
+  AND updated_at < now() - interval '24 hours'
+LIMIT 50;
