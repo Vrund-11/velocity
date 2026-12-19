@@ -25,6 +25,7 @@ const refreshTTL = 7 * 24 * time.Hour
 type User struct {
 	ID        uuid.UUID `json:"id"`
 	Email     string    `json:"email"`
+	Roles     []string  `json:"roles"`
 	CreatedAt time.Time `json:"created_at"`
 }
 
@@ -83,7 +84,7 @@ func (s *Service) Register(ctx context.Context, email, password string) (TokenPa
 			}
 			return apperr.Internal(err)
 		}
-		out, err = s.issueSessionTx(ctx, q, User{ID: u.ID, Email: u.Email, CreatedAt: u.CreatedAt}, uuid.New(), pgtype.UUID{})
+		out, err = s.issueSessionTx(ctx, q, User{ID: u.ID, Email: u.Email, Roles: u.Roles, CreatedAt: u.CreatedAt}, uuid.New(), pgtype.UUID{})
 		return err
 	})
 	return out, err
@@ -113,7 +114,7 @@ func (s *Service) Login(ctx context.Context, email, password string) (TokenPair,
 
 	var out TokenPair
 	err = postgres.InTx(ctx, s.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
-		out, err = s.issueSessionTx(ctx, s.queries.WithTx(tx), User{ID: u.ID, Email: u.Email, CreatedAt: u.CreatedAt}, uuid.New(), pgtype.UUID{})
+		out, err = s.issueSessionTx(ctx, s.queries.WithTx(tx), User{ID: u.ID, Email: u.Email, Roles: u.Roles, CreatedAt: u.CreatedAt}, uuid.New(), pgtype.UUID{})
 		return err
 	})
 	return out, err
@@ -157,7 +158,7 @@ func (s *Service) Refresh(ctx context.Context, rawRefresh string) (TokenPair, er
 			return apperr.Internal(err)
 		}
 		parent := pgtype.UUID{Bytes: rt.ID, Valid: true}
-		out, err = s.issueSessionTx(ctx, q, User{ID: u.ID, Email: u.Email, CreatedAt: u.CreatedAt}, rt.FamilyID, parent)
+		out, err = s.issueSessionTx(ctx, q, User{ID: u.ID, Email: u.Email, Roles: u.Roles, CreatedAt: u.CreatedAt}, rt.FamilyID, parent)
 		return err
 	})
 	if err != nil {
@@ -195,7 +196,7 @@ func (s *Service) Me(ctx context.Context, userID uuid.UUID) (User, error) {
 		}
 		return User{}, apperr.Internal(err)
 	}
-	return User{ID: u.ID, Email: u.Email, CreatedAt: u.CreatedAt}, nil
+	return User{ID: u.ID, Email: u.Email, Roles: u.Roles, CreatedAt: u.CreatedAt}, nil
 }
 
 func (s *Service) issueSessionTx(ctx context.Context, q *authdb.Queries, user User, familyID uuid.UUID, parentID pgtype.UUID) (TokenPair, error) {
@@ -216,7 +217,7 @@ func (s *Service) issueSessionTx(ctx context.Context, q *authdb.Queries, user Us
 		return TokenPair{}, apperr.Internal(err)
 	}
 
-	access, err := s.signer.SignAccessToken(user.ID, user.Email, nil)
+	access, err := s.signer.SignAccessToken(user.ID, user.Email, user.Roles)
 	if err != nil {
 		return TokenPair{}, apperr.Internal(err)
 	}

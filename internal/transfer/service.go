@@ -205,9 +205,7 @@ func (s *Service) ReviewTransfer(ctx context.Context, userID, transferID uuid.UU
 	var out TransferView
 	err := postgres.InTx(ctx, s.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		q := s.queries.WithTx(tx)
-		cur, err := q.GetTransferByIDForUser(ctx, transferdb.GetTransferByIDForUserParams{
-			ID: transferID, UserID: userID,
-		})
+		cur, err := q.GetTransferByID(ctx, transferID)
 		if err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return apperr.NotFound("transfer_not_found", "transfer not found")
@@ -217,9 +215,8 @@ func (s *Service) ReviewTransfer(ctx context.Context, userID, transferID uuid.UU
 		if cur.State != "in_review" {
 			return apperr.Conflict("invalid_state", "transfer is not in_review")
 		}
-		updated, err := q.TransitionReviewTransfer(ctx, transferdb.TransitionReviewTransferParams{
+		updated, err := q.TransitionReviewTransferByID(ctx, transferdb.TransitionReviewTransferByIDParams{
 			ID:            transferID,
-			UserID:        userID,
 			State:         targetState,
 			FailureReason: failReason,
 		})
@@ -231,6 +228,14 @@ func (s *Service) ReviewTransfer(ctx context.Context, userID, transferID uuid.UU
 			Step:       "review",
 			Status:     stepStatus,
 			Error:      failReason,
+		}); err != nil {
+			return apperr.Internal(err)
+		}
+		if err := q.InsertAuditLog(ctx, transferdb.InsertAuditLogParams{
+			ActorID:  userID,
+			Action:   "transfer." + stepStatus,
+			TargetID: transferID,
+			Metadata: []byte("{}"),
 		}); err != nil {
 			return apperr.Internal(err)
 		}

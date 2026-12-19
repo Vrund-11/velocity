@@ -89,6 +89,30 @@ var (
 			Help: "Number of ledger or outbox discrepancies found by the latest reconciliation run.",
 		},
 	)
+
+	pgxpoolWaitCount = prometheus.NewGaugeVec(
+		prometheus.GaugeOpts{
+			Name: "pgxpool_wait_count",
+			Help: "Cumulative number of pool waits recorded by pgxpool.",
+		},
+		[]string{"service", "pool"},
+	)
+
+	pgxpoolWaitDurationSeconds = prometheus.NewGaugeVec(
+		prometheus.GaugeOpts{
+			Name: "pgxpool_wait_duration_seconds",
+			Help: "Cumulative seconds waiting for a connection from pgxpool.",
+		},
+		[]string{"service", "pool"},
+	)
+
+	pgxpoolAcquiredConns = prometheus.NewGaugeVec(
+		prometheus.GaugeOpts{
+			Name: "pgxpool_acquired_conns",
+			Help: "Current number of acquired connections in pgxpool.",
+		},
+		[]string{"service", "pool"},
+	)
 )
 
 func ensureMetricsRegistered() {
@@ -102,6 +126,9 @@ func ensureMetricsRegistered() {
 			outboxOldestAgeSeconds,
 			notificationDeadLettersTotal,
 			reconciliationDiscrepancies,
+			pgxpoolWaitCount,
+			pgxpoolWaitDurationSeconds,
+			pgxpoolAcquiredConns,
 		)
 	})
 }
@@ -292,4 +319,12 @@ func RecordDeadLetter() {
 func RecordReconciliationDiscrepancies(n int) {
 	ensureMetricsRegistered()
 	reconciliationDiscrepancies.Set(float64(n))
+}
+
+// RecordPoolStats updates pgxpool wait and acquired connection gauges.
+func RecordPoolStats(service, poolRole string, waitCount int64, waitDur time.Duration, acquired int32) {
+	ensureMetricsRegistered()
+	pgxpoolWaitCount.WithLabelValues(service, poolRole).Set(float64(waitCount))
+	pgxpoolWaitDurationSeconds.WithLabelValues(service, poolRole).Set(waitDur.Seconds())
+	pgxpoolAcquiredConns.WithLabelValues(service, poolRole).Set(float64(acquired))
 }

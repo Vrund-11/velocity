@@ -60,14 +60,24 @@ func (h *Handler) streamStatement(w http.ResponseWriter, r *http.Request) {
 		toAt = parsed.UTC()
 	}
 
+	cursorID := int64(0)
+	if rawCursor := strings.TrimSpace(r.URL.Query().Get("cursor")); rawCursor != "" {
+		parsed, err := DecodeCursor(rawCursor)
+		if err != nil {
+			httpx.Error(w, r, h.logger, apperr.Validation("invalid cursor", map[string]string{"cursor": err.Error()}))
+			return
+		}
+		cursorID = parsed
+	}
+
 	wal, err := pgStore.GetWallet(r.Context(), id)
 	if err != nil {
 		httpx.Error(w, r, h.logger, err)
 		return
 	}
 
-	// Stream rows via pgx cursor directly to csv.Writer without buffering whole file in RAM.
-	tx, err := pgStore.pool.BeginTx(r.Context(), pgx.TxOptions{AccessMode: pgx.ReadOnly})
+	// Stream rows via pgx cursor on the dedicated reports bulkhead pool without buffering whole file in RAM.
+	tx, err := pgStore.reportsDB().BeginTx(r.Context(), pgx.TxOptions{AccessMode: pgx.ReadOnly})
 	if err != nil {
 		httpx.Error(w, r, h.logger, apperr.Internal(err))
 		return
@@ -81,8 +91,9 @@ func (h *Handler) streamStatement(w http.ResponseWriter, r *http.Request) {
 		WHERE e.account_id = $1
 		  AND e.created_at >= $2
 		  AND e.created_at <= $3
-		ORDER BY e.id ASC`,
-		id, fromAt, toAt,
+		  AND ($4::bigint = 0 OR e.id < $4::bigint)
+		ORDER BY e.created_at DESC, e.id DESC`,
+		id, fromAt, toAt, cursorID,
 	)
 	if err != nil {
 		httpx.Error(w, r, h.logger, apperr.Internal(err))

@@ -75,3 +75,21 @@ FROM transfers
 WHERE state = 'in_review'
   AND updated_at < now() - interval '24 hours'
 LIMIT 50;
+
+-- name: InsertAuditLog :exec
+INSERT INTO audit_log (actor_id, action, target_id, metadata)
+VALUES ($1, $2, $3, $4);
+
+-- name: GetTransferByID :one
+SELECT * FROM transfers WHERE id = $1;
+
+-- name: TransitionReviewTransferByID :one
+UPDATE transfers
+SET state = $2,
+    version = version + 1,
+    lease_until = NULL,
+    next_attempt_at = now(),
+    failure_reason = $3,
+    updated_at = now()
+WHERE id = $1 AND state = 'in_review'
+RETURNING *;

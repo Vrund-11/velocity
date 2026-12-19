@@ -6,7 +6,7 @@ PGPORT ?= 5433
 MIGRATIONS_DIR := db/$(SERVICE)/migrations
 DB_URL := postgres://payments:payments@localhost:$(PGPORT)/$(SERVICE)?sslmode=disable
 
-.PHONY: compose-up compose-down app-up app-down migrate-up migrate-down migrate-version migrate-new sqlc generate proto keys test test-integration test-race fuzz loadtest
+.PHONY: compose-up compose-down app-up app-down chaos-up chaos-down devca migrate-up migrate-down migrate-version migrate-new sqlc generate proto keys test test-integration test-race fuzz loadtest
 
 compose-up:
 	docker compose up -d --wait
@@ -19,6 +19,15 @@ app-up:
 
 app-down:
 	docker compose --profile app down
+
+chaos-up:
+	TRANSFER_URL=http://toxiproxy:18083 WALLET_GRPC_ADDR=toxiproxy:19081 docker compose --profile app --profile chaos up -d --build --wait
+
+chaos-down:
+	docker compose --profile app --profile chaos down
+
+devca:
+	go run ./cmd/devca -out certs
 
 test:
 	go test -short -count=1 ./...

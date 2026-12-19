@@ -1,9 +1,11 @@
 # Secrets, keys, local env
 secrets/
+certs/
 .env
 .env.*
 *.pem
 *.key
+*.crt
 
 # Build & test outputs
 bin/

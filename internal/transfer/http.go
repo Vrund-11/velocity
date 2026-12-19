@@ -23,10 +23,11 @@ func NewHandler(svc *Service, verifier *authn.Verifier, logger *slog.Logger) *Ha
 
 func (h *Handler) Register(mux *http.ServeMux) {
 	authMW := authn.HTTPMiddleware(h.verifier, h.logger)
+	reviewMW := authn.RequireRole("reviewer", h.logger)
 	mux.Handle("POST /v1/transfers", authMW(http.HandlerFunc(h.initiate)))
 	mux.Handle("GET /v1/transfers/{id}", authMW(http.HandlerFunc(h.getTransfer)))
-	mux.Handle("POST /v1/transfers/{id}/approve", authMW(http.HandlerFunc(h.approveTransfer)))
-	mux.Handle("POST /v1/transfers/{id}/reject", authMW(http.HandlerFunc(h.rejectTransfer)))
+	mux.Handle("POST /v1/transfers/{id}/approve", authMW(reviewMW(http.HandlerFunc(h.approveTransfer))))
+	mux.Handle("POST /v1/transfers/{id}/reject", authMW(reviewMW(http.HandlerFunc(h.rejectTransfer))))
 }
 
 type initiateReq struct {

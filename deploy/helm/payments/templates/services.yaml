@@ -1,0 +1,319 @@
+{{- $ns := .Values.namespace -}}
+{{- $tag := .Values.image.tag -}}
+{{- $pull := .Values.image.pullPolicy -}}
+{{- $drain := .Values.drainDelay -}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: auth
+  namespace: {{ $ns }}
+spec:
+  replicas: {{ .Values.auth.replicas }}
+  selector: { matchLabels: { app: auth } }
+  template:
+    metadata: { labels: { app: auth } }
+    spec:
+      securityContext: { runAsNonRoot: true, runAsUser: 65532 }
+      initContainers:
+        - name: migrate
+          image: velocity-auth:{{ $tag }}
+          imagePullPolicy: {{ $pull }}
+          args: ["-migrate"]
+          securityContext: { readOnlyRootFilesystem: true, allowPrivilegeEscalation: false }
+          env:
+            - { name: APP_ENV, value: prod }
+            - { name: DB_DSN, value: "postgres://auth_owner:payments@postgres:5432/auth?sslmode=disable" }
+      containers:
+        - name: auth
+          image: velocity-auth:{{ $tag }}
+          imagePullPolicy: {{ $pull }}
+          securityContext: { readOnlyRootFilesystem: true, allowPrivilegeEscalation: false }
+          env:
+            - { name: APP_ENV, value: prod }
+            - { name: HTTP_ADDR, value: ":8082" }
+            - { name: DB_DSN, value: "postgres://auth_app:payments@postgres:5432/auth?sslmode=disable" }
+            - { name: AUTH_PRIVATE_KEY, value: "/secrets/dev-private.pem" }
+            - { name: JWT_PUBLIC_KEY, value: "/secrets/dev-public.pem" }
+            - { name: DRAIN_DELAY, value: "{{ $drain }}" }
+          ports: [{ containerPort: 8082 }]
+          volumeMounts:
+            - { name: jwt-keys, mountPath: /secrets, readOnly: true }
+          startupProbe: { httpGet: { path: /healthz, port: 8082 }, failureThreshold: 12, periodSeconds: 5 }
+          readinessProbe: { httpGet: { path: /readyz, port: 8082 }, periodSeconds: 5 }
+          livenessProbe: { httpGet: { path: /healthz, port: 8082 }, periodSeconds: 10 }
+      volumes:
+        - name: jwt-keys
+          secret: { secretName: payments-jwt-keys, optional: true }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: auth, namespace: {{ $ns }} }
+spec:
+  selector: { app: auth }
+  ports: [{ port: 8082, targetPort: 8082 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: wallet
+  namespace: {{ $ns }}
+spec:
+  replicas: {{ .Values.wallet.replicas }}
+  selector: { matchLabels: { app: wallet } }
+  template:
+    metadata: { labels: { app: wallet } }
+    spec:
+      securityContext: { runAsNonRoot: true, runAsUser: 65532 }
+      initContainers:
+        - name: migrate
+          image: velocity-wallet:{{ $tag }}
+          imagePullPolicy: {{ $pull }}
+          args: ["-migrate"]
+          securityContext: { readOnlyRootFilesystem: true, allowPrivilegeEscalation: false }
+          env:
+            - { name: APP_ENV, value: prod }
+            - { name: DB_DSN, value: "postgres://wallet_owner:payments@postgres:5432/wallet?sslmode=disable" }
+      containers:
+        - name: wallet
+          image: velocity-wallet:{{ $tag }}
+          imagePullPolicy: {{ $pull }}
+          securityContext: { readOnlyRootFilesystem: true, allowPrivilegeEscalation: false }
+          env:
+            - { name: APP_ENV, value: prod }
+            - { name: HTTP_ADDR, value: ":8081" }
+            - { name: GRPC_ADDR, value: ":9081" }
+            - { name: DB_DSN, value: "postgres://wallet_app:payments@postgres:5432/wallet?sslmode=disable" }
+            - { name: REDIS_ADDR, value: "redis:6379" }
+            - { name: NATS_URL, value: "nats://nats:4222" }
+            - { name: JWT_PUBLIC_KEY, value: "/secrets/dev-public.pem" }
+            - { name: DRAIN_DELAY, value: "{{ $drain }}" }
+          ports:
+            - { containerPort: 8081 }
+            - { containerPort: 9081 }
+          volumeMounts:
+            - { name: jwt-keys, mountPath: /secrets, readOnly: true }
+          startupProbe: { httpGet: { path: /healthz, port: 8081 }, failureThreshold: 12, periodSeconds: 5 }
+          readinessProbe: { httpGet: { path: /readyz, port: 8081 }, periodSeconds: 5 }
+          livenessProbe: { httpGet: { path: /healthz, port: 8081 }, periodSeconds: 10 }
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { cpu: 500m, memory: 256Mi }
+      volumes:
+        - name: jwt-keys
+          secret: { secretName: payments-jwt-keys, optional: true }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: wallet, namespace: {{ $ns }} }
+spec:
+  selector: { app: wallet }
+  ports: [{ name: http, port: 8081, targetPort: 8081 }]
+---
+apiVersion: v1
+kind: Service
+metadata: { name: wallet-grpc, namespace: {{ $ns }} }
+spec:
+  clusterIP: None
+  selector: { app: wallet }
+  ports: [{ name: grpc, port: 9081, targetPort: 9081 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: transfer
+  namespace: {{ $ns }}
+spec:
+  replicas: {{ .Values.transfer.replicas }}
+  selector: { matchLabels: { app: transfer } }
+  template:
+    metadata: { labels: { app: transfer } }
+    spec:
+      securityContext: { runAsNonRoot: true, runAsUser: 65532 }
+      initContainers:
+        - name: migrate
+          image: velocity-transfer:{{ $tag }}
+          imagePullPolicy: {{ $pull }}
+          args: ["-migrate"]
+          securityContext: { readOnlyRootFilesystem: true, allowPrivilegeEscalation: false }
+          env:
+            - { name: APP_ENV, value: prod }
+            - { name: DB_DSN, value: "postgres://transfer_owner:payments@postgres:5432/transfer?sslmode=disable" }
+      containers:
+        - name: transfer
+          image: velocity-transfer:{{ $tag }}
+          imagePullPolicy: {{ $pull }}
+          securityContext: { readOnlyRootFilesystem: true, allowPrivilegeEscalation: false }
+          env:
+            - { name: APP_ENV, value: prod }
+            - { name: HTTP_ADDR, value: ":8083" }
+            - { name: DB_DSN, value: "postgres://transfer_app:payments@postgres:5432/transfer?sslmode=disable" }
+            - { name: WALLET_GRPC_ADDR, value: "dns:///wallet-grpc:9081" }
+            - { name: NATS_URL, value: "nats://nats:4222" }
+            - { name: REDIS_ADDR, value: "redis:6379" }
+            - { name: JWT_PUBLIC_KEY, value: "/secrets/dev-public.pem" }
+            - { name: DRAIN_DELAY, value: "{{ $drain }}" }
+          ports: [{ containerPort: 8083 }]
+          volumeMounts:
+            - { name: jwt-keys, mountPath: /secrets, readOnly: true }
+          startupProbe: { httpGet: { path: /healthz, port: 8083 }, failureThreshold: 12, periodSeconds: 5 }
+          readinessProbe: { httpGet: { path: /readyz, port: 8083 }, periodSeconds: 5 }
+          livenessProbe: { httpGet: { path: /healthz, port: 8083 }, periodSeconds: 10 }
+      volumes:
+        - name: jwt-keys
+          secret: { secretName: payments-jwt-keys, optional: true }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: transfer, namespace: {{ $ns }} }
+spec:
+  selector: { app: transfer }
+  ports: [{ port: 8083, targetPort: 8083 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: notification
+  namespace: {{ $ns }}
+spec:
+  replicas: {{ .Values.notification.replicas }}
+  selector: { matchLabels: { app: notification } }
+  template:
+    metadata: { labels: { app: notification } }
+    spec:
+      securityContext: { runAsNonRoot: true, runAsUser: 65532 }
+      initContainers:
+        - name: migrate
+          image: velocity-notification:{{ $tag }}
+          imagePullPolicy: {{ $pull }}
+          args: ["-migrate"]
+          securityContext: { readOnlyRootFilesystem: true, allowPrivilegeEscalation: false }
+          env:
+            - { name: APP_ENV, value: prod }
+            - { name: DB_DSN, value: "postgres://notification_owner:payments@postgres:5432/notification?sslmode=disable" }
+      containers:
+        - name: notification
+          image: velocity-notification:{{ $tag }}
+          imagePullPolicy: {{ $pull }}
+          securityContext: { readOnlyRootFilesystem: true, allowPrivilegeEscalation: false }
+          env:
+            - { name: APP_ENV, value: prod }
+            - { name: HTTP_ADDR, value: ":8084" }
+            - { name: DB_DSN, value: "postgres://notification_app:payments@postgres:5432/notification?sslmode=disable" }
+            - { name: AUTH_URL, value: "http://auth:8082" }
+            - { name: NATS_URL, value: "nats://nats:4222" }
+            - { name: SMTP_ADDR, value: "mailpit:1025" }
+            - { name: DRAIN_DELAY, value: "{{ $drain }}" }
+          ports: [{ containerPort: 8084 }]
+          startupProbe: { httpGet: { path: /healthz, port: 8084 }, failureThreshold: 12, periodSeconds: 5 }
+          readinessProbe: { httpGet: { path: /readyz, port: 8084 }, periodSeconds: 5 }
+          livenessProbe: { httpGet: { path: /healthz, port: 8084 }, periodSeconds: 10 }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: notification, namespace: {{ $ns }} }
+spec:
+  selector: { app: notification }
+  ports: [{ port: 8084, targetPort: 8084 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: webhook
+  namespace: {{ $ns }}
+spec:
+  replicas: {{ .Values.webhook.replicas }}
+  selector: { matchLabels: { app: webhook } }
+  template:
+    metadata: { labels: { app: webhook } }
+    spec:
+      securityContext: { runAsNonRoot: true, runAsUser: 65532 }
+      initContainers:
+        - name: migrate
+          image: velocity-webhook:{{ $tag }}
+          imagePullPolicy: {{ $pull }}
+          args: ["-migrate"]
+          securityContext: { readOnlyRootFilesystem: true, allowPrivilegeEscalation: false }
+          env:
+            - { name: APP_ENV, value: prod }
+            - { name: DB_DSN, value: "postgres://webhook_owner:payments@postgres:5432/webhook?sslmode=disable" }
+      containers:
+        - name: webhook
+          image: velocity-webhook:{{ $tag }}
+          imagePullPolicy: {{ $pull }}
+          securityContext: { readOnlyRootFilesystem: true, allowPrivilegeEscalation: false }
+          env:
+            - { name: APP_ENV, value: prod }
+            - { name: HTTP_ADDR, value: ":8085" }
+            - { name: DB_DSN, value: "postgres://webhook_app:payments@postgres:5432/webhook?sslmode=disable" }
+            - { name: NATS_URL, value: "nats://nats:4222" }
+            - { name: JWT_PUBLIC_KEY, value: "/secrets/dev-public.pem" }
+            - { name: DRAIN_DELAY, value: "{{ $drain }}" }
+          ports: [{ containerPort: 8085 }]
+          volumeMounts:
+            - { name: jwt-keys, mountPath: /secrets, readOnly: true }
+          startupProbe: { httpGet: { path: /healthz, port: 8085 }, failureThreshold: 12, periodSeconds: 5 }
+          readinessProbe: { httpGet: { path: /readyz, port: 8085 }, periodSeconds: 5 }
+          livenessProbe: { httpGet: { path: /healthz, port: 8085 }, periodSeconds: 10 }
+      volumes:
+        - name: jwt-keys
+          secret: { secretName: payments-jwt-keys, optional: true }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: webhook, namespace: {{ $ns }} }
+spec:
+  selector: { app: webhook }
+  ports: [{ port: 8085, targetPort: 8085 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gateway
+  namespace: {{ $ns }}
+spec:
+  replicas: {{ .Values.gateway.replicas }}
+  selector: { matchLabels: { app: gateway } }
+  template:
+    metadata: { labels: { app: gateway } }
+    spec:
+      securityContext: { runAsNonRoot: true, runAsUser: 65532 }
+      containers:
+        - name: gateway
+          image: velocity-gateway:{{ $tag }}
+          imagePullPolicy: {{ $pull }}
+          securityContext: { readOnlyRootFilesystem: true, allowPrivilegeEscalation: false }
+          env:
+            - { name: APP_ENV, value: prod }
+            - { name: HTTP_ADDR, value: ":8080" }
+            - { name: METRICS_ADDR, value: ":9080" }
+            - { name: AUTH_URL, value: "http://auth:8082" }
+            - { name: WALLET_GRPC_ADDR, value: "dns:///wallet-grpc:9081" }
+            - { name: WALLET_HTTP_URL, value: "http://wallet:8081" }
+            - { name: TRANSFER_URL, value: "http://transfer:8083" }
+            - { name: WEBHOOK_URL, value: "http://webhook:8085" }
+            - { name: REDIS_ADDR, value: "redis:6379" }
+            - { name: JWT_PUBLIC_KEY, value: "/secrets/dev-public.pem" }
+            - { name: RATE_LIMIT_AUTH_PER_MIN, value: "{{ .Values.gateway.rateLimitAuthPerMin }}" }
+            - { name: RATE_LIMIT_USER_PER_MIN, value: "{{ .Values.gateway.rateLimitUserPerMin }}" }
+            - { name: DRAIN_DELAY, value: "{{ $drain }}" }
+          ports:
+            - { containerPort: 8080 }
+            - { containerPort: 9080 }
+          volumeMounts:
+            - { name: jwt-keys, mountPath: /secrets, readOnly: true }
+          startupProbe: { httpGet: { path: /healthz, port: 9080 }, failureThreshold: 12, periodSeconds: 5 }
+          readinessProbe: { httpGet: { path: /readyz, port: 9080 }, periodSeconds: 5 }
+          livenessProbe: { httpGet: { path: /healthz, port: 9080 }, periodSeconds: 10 }
+      volumes:
+        - name: jwt-keys
+          secret: { secretName: payments-jwt-keys, optional: true }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: gateway, namespace: {{ $ns }} }
+spec:
+  type: NodePort
+  selector: { app: gateway }
+  ports:
+    - { name: http, port: 8080, targetPort: 8080, nodePort: {{ .Values.gateway.nodePort }} }

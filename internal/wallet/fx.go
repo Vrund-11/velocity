@@ -3,6 +3,7 @@ package wallet
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"time"
@@ -231,6 +232,15 @@ func (s *PGStore) ConvertFX(ctx context.Context, callerID, quoteID, fromWalletID
 			}
 		}
 
+		if err := q.InsertAuditLog(ctx, walletdb.InsertAuditLogParams{
+			ActorID:  callerID,
+			Action:   "fx.convert",
+			TargetID: toWalletID,
+			Metadata: mustJSON(map[string]any{"quote_id": quoteID, "source_amount": calc.SourceAmount, "target_amount": calc.TargetAmount}),
+		}); err != nil {
+			return err
+		}
+
 		out = FXConvertResult{
 			TransactionID: txRow.ID,
 			QuoteID:       quoteID,
@@ -252,4 +262,9 @@ func (s *PGStore) ConvertFX(ctx context.Context, callerID, quoteID, fromWalletID
 		return FXConvertResult{}, err
 	}
 	return out, nil
+}
+
+func mustJSON(v any) []byte {
+	b, _ := json.Marshal(v)
+	return b
 }

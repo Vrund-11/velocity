@@ -1,0 +1,186 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ .Values.namespace }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-init
+  namespace: {{ .Values.namespace }}
+data:
+  01-databases.sql: |
+    CREATE DATABASE wallet;
+    CREATE DATABASE auth;
+    CREATE DATABASE transfer;
+    CREATE DATABASE notification;
+    CREATE DATABASE webhook;
+  02-roles.sql: |
+    DO $$
+    DECLARE svc TEXT;
+    BEGIN
+      FOREACH svc IN ARRAY ARRAY['wallet','auth','transfer','notification','webhook'] LOOP
+        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = svc || '_owner') THEN
+          EXECUTE format('CREATE ROLE %I WITH LOGIN PASSWORD %L', svc || '_owner', 'payments');
+        END IF;
+        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = svc || '_app') THEN
+          EXECUTE format('CREATE ROLE %I WITH LOGIN PASSWORD %L', svc || '_app', 'payments');
+        END IF;
+        EXECUTE format('GRANT ALL PRIVILEGES ON DATABASE %I TO %I', svc, svc || '_owner');
+        EXECUTE format('GRANT CONNECT ON DATABASE %I TO %I', svc, svc || '_app');
+      END LOOP;
+    END $$;
+    \connect wallet
+    GRANT ALL ON SCHEMA public TO wallet_owner;
+    ALTER DEFAULT PRIVILEGES FOR ROLE wallet_owner IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO wallet_app;
+    ALTER DEFAULT PRIVILEGES FOR ROLE wallet_owner IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO wallet_app;
+    GRANT USAGE ON SCHEMA public TO wallet_app;
+    \connect auth
+    GRANT ALL ON SCHEMA public TO auth_owner;
+    ALTER DEFAULT PRIVILEGES FOR ROLE auth_owner IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO auth_app;
+    ALTER DEFAULT PRIVILEGES FOR ROLE auth_owner IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO auth_app;
+    GRANT USAGE ON SCHEMA public TO auth_app;
+    \connect transfer
+    GRANT ALL ON SCHEMA public TO transfer_owner;
+    ALTER DEFAULT PRIVILEGES FOR ROLE transfer_owner IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO transfer_app;
+    ALTER DEFAULT PRIVILEGES FOR ROLE transfer_owner IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO transfer_app;
+    GRANT USAGE ON SCHEMA public TO transfer_app;
+    \connect notification
+    GRANT ALL ON SCHEMA public TO notification_owner;
+    ALTER DEFAULT PRIVILEGES FOR ROLE notification_owner IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO notification_app;
+    ALTER DEFAULT PRIVILEGES FOR ROLE notification_owner IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO notification_app;
+    GRANT USAGE ON SCHEMA public TO notification_app;
+    \connect webhook
+    GRANT ALL ON SCHEMA public TO webhook_owner;
+    ALTER DEFAULT PRIVILEGES FOR ROLE webhook_owner IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO webhook_app;
+    ALTER DEFAULT PRIVILEGES FOR ROLE webhook_owner IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO webhook_app;
+    GRANT USAGE ON SCHEMA public TO webhook_app;
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+  namespace: {{ .Values.namespace }}
+spec:
+  serviceName: postgres
+  replicas: 1
+  selector:
+    matchLabels: { app: postgres }
+  template:
+    metadata:
+      labels: { app: postgres }
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:17-alpine
+          env:
+            - { name: POSTGRES_USER, value: payments }
+            - { name: POSTGRES_PASSWORD, value: payments }
+            - { name: POSTGRES_DB, value: payments }
+          ports:
+            - containerPort: 5432
+          volumeMounts:
+            - { name: initdb, mountPath: /docker-entrypoint-initdb.d }
+          readinessProbe:
+            exec: { command: ["pg_isready", "-U", "payments"] }
+            initialDelaySeconds: 5
+            periodSeconds: 5
+      volumes:
+        - name: initdb
+          configMap: { name: postgres-init }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: {{ .Values.namespace }}
+spec:
+  selector: { app: postgres }
+  ports:
+    - { port: 5432, targetPort: 5432 }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis
+  namespace: {{ .Values.namespace }}
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: redis } }
+  template:
+    metadata: { labels: { app: redis } }
+    spec:
+      containers:
+        - name: redis
+          image: redis:8-alpine
+          ports: [{ containerPort: 6379 }]
+          readinessProbe:
+            exec: { command: ["redis-cli", "ping"] }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+  namespace: {{ .Values.namespace }}
+spec:
+  selector: { app: redis }
+  ports: [{ port: 6379, targetPort: 6379 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nats
+  namespace: {{ .Values.namespace }}
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: nats } }
+  template:
+    metadata: { labels: { app: nats } }
+    spec:
+      containers:
+        - name: nats
+          image: nats:2.11-alpine
+          args: ["-js", "-m", "8222"]
+          ports:
+            - { containerPort: 4222 }
+            - { containerPort: 8222 }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: nats
+  namespace: {{ .Values.namespace }}
+spec:
+  selector: { app: nats }
+  ports:
+    - { name: client, port: 4222, targetPort: 4222 }
+    - { name: monitor, port: 8222, targetPort: 8222 }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mailpit
+  namespace: {{ .Values.namespace }}
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: mailpit } }
+  template:
+    metadata: { labels: { app: mailpit } }
+    spec:
+      containers:
+        - name: mailpit
+          image: axllent/mailpit:v1.24
+          ports:
+            - { containerPort: 1025 }
+            - { containerPort: 8025 }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mailpit
+  namespace: {{ .Values.namespace }}
+spec:
+  selector: { app: mailpit }
+  ports:
+    - { name: smtp, port: 1025, targetPort: 1025 }
+    - { name: ui, port: 8025, targetPort: 8025 }

@@ -77,12 +77,26 @@ type Store interface {
 
 // PGStore implements Store backed by PostgreSQL + sqlc.
 type PGStore struct {
-	pool    *pgxpool.Pool
-	queries *walletdb.Queries
+	pool        *pgxpool.Pool
+	reportsPool *pgxpool.Pool
+	queries     *walletdb.Queries
 }
 
 func NewPGStore(pool *pgxpool.Pool) *PGStore {
 	return &PGStore{pool: pool, queries: walletdb.New(pool)}
+}
+
+// WithReportsPool isolates heavy CSV statements and reconciliation scans onto a dedicated bulkhead pool.
+func (s *PGStore) WithReportsPool(rp *pgxpool.Pool) *PGStore {
+	s.reportsPool = rp
+	return s
+}
+
+func (s *PGStore) reportsDB() *pgxpool.Pool {
+	if s.reportsPool != nil {
+		return s.reportsPool
+	}
+	return s.pool
 }
 
 func (s *PGStore) CreateWallet(ctx context.Context, ownerID uuid.UUID, name, currency string) (Wallet, error) {

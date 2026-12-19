@@ -18,10 +18,12 @@ jobs:
         with:
           go-version: "1.26"
       - uses: bufbuild/buf-setup-action@a47c93e0b1648d5651a065437926377d060baa99 # v1.50.0
-      - name: Vet and Staticcheck
+      - name: Vet, Staticcheck, Supply Chain & Buf Lint
         run: |
+          go mod verify
           go vet ./...
           go run honnef.co/go/tools/cmd/staticcheck@latest ./...
+          go run golang.org/x/vuln/cmd/govulncheck@latest ./...
           buf lint
 
   unit-tests:

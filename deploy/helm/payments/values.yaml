@@ -1,0 +1,31 @@
+namespace: payments
+image:
+  tag: dev
+  pullPolicy: IfNotPresent
+
+gateway:
+  replicas: 2
+  nodePort: 30080
+  rateLimitAuthPerMin: 120
+  rateLimitUserPerMin: 600
+
+wallet:
+  replicas: 2
+  minReplicas: 2
+  maxReplicas: 6
+  targetCPUUtilizationPercentage: 70
+
+auth:
+  replicas: 1
+
+transfer:
+  replicas: 2
+
+notification:
+  replicas: 1
+
+webhook:
+  replicas: 1
+
+drainDelay: 5s
+otelEndpoint: ""

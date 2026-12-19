@@ -114,6 +114,15 @@ type AccountBalance struct {
 	Balance   int64     `json:"balance"`
 }
 
+type AuditLog struct {
+	ID        int64     `json:"id"`
+	ActorID   uuid.UUID `json:"actor_id"`
+	Action    string    `json:"action"`
+	TargetID  uuid.UUID `json:"target_id"`
+	Metadata  []byte    `json:"metadata"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
 type Entry struct {
 	ID            int64          `json:"id"`
 	TransactionID uuid.UUID      `json:"transaction_id"`

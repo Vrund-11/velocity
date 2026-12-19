@@ -9,6 +9,6 @@ import (
 
 func TestMain(m *testing.M) {
 	os.Exit(testkit.RunMain(m, testkit.MainOpts{
-		PostgresServices: []string{"wallet", "auth"},
+		PostgresServices: []string{"wallet", "auth", "transfer"},
 	}))
 }

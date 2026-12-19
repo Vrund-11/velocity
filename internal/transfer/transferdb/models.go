@@ -11,6 +11,15 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type AuditLog struct {
+	ID        int64     `json:"id"`
+	ActorID   uuid.UUID `json:"actor_id"`
+	Action    string    `json:"action"`
+	TargetID  uuid.UUID `json:"target_id"`
+	Metadata  []byte    `json:"metadata"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
 type Outbox struct {
 	Seq          int64              `json:"seq"`
 	EventID      uuid.UUID          `json:"event_id"`

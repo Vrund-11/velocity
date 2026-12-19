@@ -1,35 +1,28 @@
 # Current Project Position — Velocity Go Payments
 
-Updated after: **Step 9 Complete** (`2026-12-19`) · [Step 9 Position](step-09-webhooks-fx-risk-and-reconciliation.md) · [Step 9 Q&As](../interview/step-09-webhooks-fx-risk-and-reconciliation.md) · [Docs Roadmap](../../docs/README.md)
+Updated after: **Step 10 Complete — Full Curriculum Complete (`10 / 10`)** (`2026-12-19`) · [Step 10 Position](step-10-security-perf-k8s-and-chaos.md) · [Step 10 Q&As](../interview/step-10-security-perf-k8s-and-chaos.md) · [Docs Roadmap](../../docs/README.md)
 
 ---
 
 ## 1. Where We Stand Right Now
-- **Completed:** **Steps 0–9** (`auth`, `gateway`, `wallet`, `transfer` saga+risk, `notification`, `webhook` SSRF/HMAC, FX 6-entry engine, advisory-locked reconciliation + streaming CSV, observability, Testcontainers, distroless Docker, k6, CI).
-- **Coding Progress:** **`9 / 10`** coding steps built and verified.
+- **Completed:** **All `10 / 10` Coding Steps (`Step 0`–`Step 10`) Built & Verified!**
+- **Course Coverage:** All `24` episodes implemented with unit tests, Testcontainers integration suites, Break-It Labs, Load Testing, Helm Charts, and Chaos GameDay verification.
 - **Git & GitHub:** Branch `main` → `https://github.com/Vrund-11/velocity.git`.
-- **Running Infra Now (`7 / 7` healthy):** Postgres 17 (`localhost:5433`, including `webhook` v1, `wallet` v7, `transfer` v3), Redis 8 (`:6379`), NATS 2.11 JetStream (`:4222`, `:8222`), Mailpit (`:1025`, `:8025`), Jaeger (`:16686`), Prometheus (`:9090`), Grafana (`:3000`).
+- **Running Infra (`7 / 7` healthy):** Postgres 17 (`localhost:5433`, all 5 DBs + `*_owner`/`*_app` roles), Redis 8 (`:6379`), NATS 2.11 JetStream (`:4222`, `:8222`), Mailpit (`:1025`, `:8025`), Jaeger (`:16686`), Prometheus (`:9090`), Grafana (`:3000`).
 
 ---
 
-## 2. What Has Been Implemented So Far
-- **Steps 0–4 (Milestone 1):** Tooling, Compose, double-entry ledger triggers, `sqlc`, Wallet REST API, `Read Committed` UUID row locks, atomic idempotency. ([Step 4](step-04-concurrency-and-idempotency.md))
-- **Steps 5–7 (Milestone 2 Cutoff):** `auth`, `wallet` gRPC, `gateway`, NATS + outbox + `transfer` saga + `notification`, OTel W3C connected tracing + Prometheus/Grafana. ([Step 7 Position](step-07-observability.md))
-- **Step 8:** `testkit` (`testcontainers-go` + `CheckBooks`), `FuzzDecodeCursor`, `/readyz` drain, distroless `Dockerfile`, `--profile app`, `k6`, pinned CI. ([Step 8 Position](step-08-testing-ci-and-docker.md))
-- **Step 9:** `cmd/webhook` (`:8085`, `net.Dialer.Control` SSRF + Standard Webhooks HMAC), `internal/fx` 4+2 `math/big` FX, Redis Lua ZSET risk fail-to-`in_review` + approve/reject/reaper, `pg_advisory_lock` reconcile + formula-safe streaming CSV. ([Position](step-09-webhooks-fx-risk-and-reconciliation.md) · [Q&As](../interview/step-09-webhooks-fx-risk-and-reconciliation.md))
+## 2. Full Architecture & Milestones Built
+- **Milestone 1 — Core Money Safety (`Steps 1–4`):** Per-service DBs, append-only double-entry ledger, `sqlc`, Wallet REST API, `Read Committed` canonical UUID row locking, Redis + Postgres atomic idempotency. ([Step 4](step-04-concurrency-and-idempotency.md))
+- **Milestone 2 — Microservices & Tracing (`Steps 5–7`):** `cmd/auth` (Argon2id + Ed25519 JWT + token family rotation + `roles`), Buf/gRPC `WalletService` + `HoldService`, `cmd/gateway`, NATS + transactional outbox + `cmd/transfer` saga + `cmd/notification`, OTel W3C connected 5-service tracing + Prometheus/Grafana. ([Step 7](step-07-observability.md))
+- **Milestone 3 — Production, Hardening & Chaos (`Steps 8–10`):**
+  - **Step 8:** `testkit` (`testcontainers-go` + `CheckBooks`), `FuzzDecodeCursor`, `/readyz` `DRAIN_DELAY`, distroless `Dockerfile`, `--profile app`, `k6` (`4,199` reqs @ `150 RPS`), pinned CI. ([Step 8](step-08-testing-ci-and-docker.md))
+  - **Step 9:** `cmd/webhook` (`:8085`, `net.Dialer.Control` SSRF + Standard Webhooks HMAC), 4+2 `math/big` FX, Redis Lua ZSET risk fail-to-`in_review`, advisory-locked reconcile + formula-safe CSV. ([Step 9](step-09-webhooks-fx-risk-and-reconciliation.md))
+  - **Step 10:** `cmd/devca` ECDSA mTLS + SAN allowlists, `02-roles.sql`, `RequireRole("reviewer")` RBAC + `audit_log`, `sync.Pool` proxy, `reports` bulkhead + `CONCURRENTLY INCLUDE` index + `pprof`, `kind`/Helm charts, Toxiproxy GameDay verifying **all 6 Money Promises**. ([Step 10](step-10-security-perf-k8s-and-chaos.md))
 
 ---
 
-## 3. What Is Left (`1 / 10` Step Remaining — Capstone)
-| Step | Scope | Status |
-|---|---|---|
-| **Step 10** | `cmd/devca` ECDSA mTLS, `*_owner`/`*_app` DB roles, RBAC + `audit_log`, `pprof` + bulkheads, Helm/`kind`, Toxiproxy chaos 6 promises | **Next Up (Final)** |
-
----
-
-## 4. What We Have To Do Next (Step 10 Action Plan)
-To achieve [Step 10 — Security, Performance, Kubernetes & Chaos Engineering](../../docs/step-10-security-perf-k8s-and-chaos.md):
-1. Build `cmd/devca` + `internal/platform/mtls/` (SAN peer verification across internal gRPC & HTTP), `02-roles.sql` least-privilege Postgres roles, `role`/`audit_log` RBAC on `/approve`/`/reject`, and gateway security headers.
-2. Add `pprof`, `sync.Pool` / `b.Loop` benchmark (`benchstat`), `reports` pool bulkhead + `statement_timeout`, and `CONCURRENTLY INCLUDE` partial statement index migration.
-3. Add `deploy/kind/` + `deploy/helm/payments/` charts (`helm lint`, templates, PDB, HPA, NetworkPolicy) and `cmd/chaos` Toxiproxy GameDay suite verifying all 6 money promises.
-4. Run full verification + `verify_md_layout.js`, write final Step 10 MDs (`10/10`), commit, and push to GitHub.
+## 3. Recommended Practice & Interview Drills
+1. Run `make test` for instant `-short` unit tests, `make test-integration` (`go test -p 4 ./...`) for full Testcontainers + `CheckBooks` suites.
+2. Practice every **Break-It Lab** and `interactives/interview/` step Q&A (`Step 0`–`Step 10`) without reading source files.
+3. Run `make chaos-up && go run ./cmd/chaos -faults chaos/gameday.sh` anytime to watch sagas, outboxes, and ledger books survive live crashes.

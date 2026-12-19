@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"google.golang.org/grpc/metadata"
@@ -21,6 +22,49 @@ import (
 )
 
 const gatewayBodyLimitBytes = 64 << 10 // 64KB public edge cap
+
+// ProxyBufferPool implements httputil.BufferPool backed by sync.Pool to eliminate per-request copy allocs.
+type ProxyBufferPool struct {
+	pool sync.Pool
+}
+
+// NewProxyBufferPool constructs a 32KiB reusable byte buffer pool for reverse proxies.
+func NewProxyBufferPool() *ProxyBufferPool {
+	return &ProxyBufferPool{
+		pool: sync.Pool{
+			New: func() any {
+				b := make([]byte, 32*1024)
+				return &b
+			},
+		},
+	}
+}
+
+func (p *ProxyBufferPool) Get() []byte {
+	return *p.pool.Get().(*[]byte)
+}
+
+func (p *ProxyBufferPool) Put(b []byte) {
+	if cap(b) >= 32*1024 {
+		buf := b[:32*1024]
+		p.pool.Put(&buf)
+	}
+}
+
+var sharedProxyPool = NewProxyBufferPool()
+
+// SecurityHeaders attaches strict browser & transport defense headers to all gateway responses.
+func SecurityHeaders() func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+			w.Header().Set("Content-Security-Policy", "default-src 'none'")
+			w.Header().Set("X-Content-Type-Options", "nosniff")
+			w.Header().Set("X-Frame-Options", "DENY")
+			next.ServeHTTP(w, r)
+		})
+	}
+}
 
 // CORSMiddleware restricts origins to an explicit allowlist.
 func CORSMiddleware(allowedOrigins []string) func(http.Handler) http.Handler {
@@ -76,13 +120,23 @@ type Server struct {
 
 func makeReverseProxy(target *url.URL) *httputil.ReverseProxy {
 	return &httputil.ReverseProxy{
-		Transport: otelhttp.NewTransport(http.DefaultTransport),
+		Transport:  otelhttp.NewTransport(http.DefaultTransport),
+		BufferPool: sharedProxyPool,
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.SetURL(target)
 			pr.SetXForwarded()
 			if reqID := logging.RequestID(pr.In.Context()); reqID != "" {
 				pr.Out.Header.Set("X-Request-ID", reqID)
 			}
+		},
+		ErrorHandler: func(w http.ResponseWriter, r *http.Request, _ error) {
+			// Scrub internal dial host/port/IP details from public error payloads.
+			httpx.WriteJSON(w, http.StatusBadGateway, map[string]any{
+				"error": map[string]string{
+					"code":    "upstream_unavailable",
+					"message": "upstream service temporarily unavailable",
+				},
+			})
 		},
 	}
 }
@@ -175,17 +229,18 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /v1/wallets/{id}/statement", protect(s.walletStatement))
 	mux.Handle("POST /v1/fx/quotes", protect(s.quoteFX))
 	mux.Handle("POST /v1/fx/convert", protect(s.convertFX))
+	reviewMW := authn.RequireRole("reviewer", s.logger)
 	mux.Handle("POST /v1/transfers", authMW(userRateMW(s.transferProxy)))
 	mux.Handle("GET /v1/transfers/{id}", authMW(userRateMW(s.transferProxy)))
-	mux.Handle("POST /v1/transfers/{id}/approve", authMW(userRateMW(s.transferProxy)))
-	mux.Handle("POST /v1/transfers/{id}/reject", authMW(userRateMW(s.transferProxy)))
+	mux.Handle("POST /v1/transfers/{id}/approve", authMW(reviewMW(userRateMW(s.transferProxy))))
+	mux.Handle("POST /v1/transfers/{id}/reject", authMW(reviewMW(userRateMW(s.transferProxy))))
 	if s.webhookProxy != nil {
 		mux.Handle("POST /v1/webhooks", authMW(userRateMW(s.webhookProxy)))
 		mux.Handle("GET /v1/webhooks/{id}/deliveries", authMW(userRateMW(s.webhookProxy)))
 		mux.Handle("POST /v1/webhooks/deliveries/{id}/replay", authMW(userRateMW(s.webhookProxy)))
 	}
 
-	return httpx.ChainObserved("gateway", CORSMiddleware(s.origins)(BodyLimit(gatewayBodyLimitBytes)(mux)), s.logger)
+	return httpx.ChainObserved("gateway", SecurityHeaders()(CORSMiddleware(s.origins)(BodyLimit(gatewayBodyLimitBytes)(mux))), s.logger)
 }
 
 func (s *Server) createWallet(w http.ResponseWriter, r *http.Request) {

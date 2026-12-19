@@ -1,0 +1,71 @@
+{{- $ns := .Values.namespace -}}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: gateway-pdb, namespace: {{ $ns }} }
+spec:
+  minAvailable: 1
+  selector: { matchLabels: { app: gateway } }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: wallet-pdb, namespace: {{ $ns }} }
+spec:
+  minAvailable: 1
+  selector: { matchLabels: { app: wallet } }
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: { name: wallet-hpa, namespace: {{ $ns }} }
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: wallet
+  minReplicas: {{ .Values.wallet.minReplicas }}
+  maxReplicas: {{ .Values.wallet.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ .Values.wallet.targetCPUUtilizationPercentage }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: default-deny-ingress, namespace: {{ $ns }} }
+spec:
+  podSelector: {}
+  policyTypes: ["Ingress"]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: allow-gateway-public, namespace: {{ $ns }} }
+spec:
+  podSelector: { matchLabels: { app: gateway } }
+  ingress:
+    - ports: [{ port: 8080, protocol: TCP }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: allow-wallet-internal, namespace: {{ $ns }} }
+spec:
+  podSelector: { matchLabels: { app: wallet } }
+  ingress:
+    - from:
+        - podSelector: { matchLabels: { app: gateway } }
+        - podSelector: { matchLabels: { app: transfer } }
+      ports:
+        - { port: 8081, protocol: TCP }
+        - { port: 9081, protocol: TCP }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: allow-auth-internal, namespace: {{ $ns }} }
+spec:
+  podSelector: { matchLabels: { app: auth } }
+  ingress:
+    - from:
+        - podSelector: { matchLabels: { app: gateway } }
+        - podSelector: { matchLabels: { app: notification } }
+      ports: [{ port: 8082, protocol: TCP }]

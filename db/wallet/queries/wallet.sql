@@ -99,3 +99,7 @@ WHERE e.account_id = $1
   AND e.created_at >= sqlc.arg(from_at)::timestamptz
   AND e.created_at <= sqlc.arg(to_at)::timestamptz
 ORDER BY e.id ASC;
+
+-- name: InsertAuditLog :exec
+INSERT INTO audit_log (actor_id, action, target_id, metadata)
+VALUES ($1, $2, $3, $4);

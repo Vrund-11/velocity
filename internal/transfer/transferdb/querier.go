@@ -6,19 +6,24 @@ package transferdb
 
 import (
 	"context"
+
+	"github.com/google/uuid"
 )
 
 type Querier interface {
 	AdvanceTransferState(ctx context.Context, arg AdvanceTransferStateParams) (AdvanceTransferStateRow, error)
 	ClaimDueTransfer(ctx context.Context) (Transfer, error)
 	CreateTransfer(ctx context.Context, arg CreateTransferParams) (Transfer, error)
+	GetTransferByID(ctx context.Context, id uuid.UUID) (Transfer, error)
 	GetTransferByIDForUser(ctx context.Context, arg GetTransferByIDForUserParams) (Transfer, error)
 	GetTransferByUserAndKey(ctx context.Context, arg GetTransferByUserAndKeyParams) (Transfer, error)
+	InsertAuditLog(ctx context.Context, arg InsertAuditLogParams) error
 	InsertRiskDecision(ctx context.Context, arg InsertRiskDecisionParams) error
 	InsertTransferStep(ctx context.Context, arg InsertTransferStepParams) error
 	ListExpiredReviewTransfers(ctx context.Context) ([]Transfer, error)
 	RescheduleTransfer(ctx context.Context, arg RescheduleTransferParams) error
 	TransitionReviewTransfer(ctx context.Context, arg TransitionReviewTransferParams) (Transfer, error)
+	TransitionReviewTransferByID(ctx context.Context, arg TransitionReviewTransferByIDParams) (Transfer, error)
 }
 
 var _ Querier = (*Queries)(nil)

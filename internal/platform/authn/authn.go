@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -137,6 +138,29 @@ func HTTPMiddleware(v *Verifier, logger *slog.Logger) func(http.Handler) http.Ha
 			}
 			ctx := WithRawToken(WithCaller(r.Context(), caller), raw)
 			next.ServeHTTP(w, r.WithContext(ctx))
+		})
+	}
+}
+
+// HasRole returns true if caller possesses role.
+func HasRole(caller Caller, role string) bool {
+	return slices.Contains(caller.Roles, role)
+}
+
+// RequireRole rejects callers lacking required role with 403 Forbidden.
+func RequireRole(role string, logger *slog.Logger) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			caller, ok := CallerFromContext(r.Context())
+			if !ok {
+				httpx.Error(w, r, logger, apperr.Unauthenticated("unauthenticated", "authenticated user required"))
+				return
+			}
+			if !HasRole(caller, role) {
+				httpx.Error(w, r, logger, apperr.Forbidden("forbidden", "missing required role "+role))
+				return
+			}
+			next.ServeHTTP(w, r)
 		})
 	}
 }

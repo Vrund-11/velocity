@@ -16,7 +16,7 @@ import (
 const createUser = `-- name: CreateUser :one
 INSERT INTO users (email, password_hash)
 VALUES ($1, $2)
-RETURNING id, email::text AS email, password_hash, created_at
+RETURNING id, email::text AS email, password_hash, roles, created_at
 `
 
 type CreateUserParams struct {
@@ -28,6 +28,7 @@ type CreateUserRow struct {
 	ID           uuid.UUID `json:"id"`
 	Email        string    `json:"email"`
 	PasswordHash string    `json:"password_hash"`
+	Roles        []string  `json:"roles"`
 	CreatedAt    time.Time `json:"created_at"`
 }
 
@@ -38,6 +39,7 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (CreateU
 		&i.ID,
 		&i.Email,
 		&i.PasswordHash,
+		&i.Roles,
 		&i.CreatedAt,
 	)
 	return i, err
@@ -68,7 +70,7 @@ func (q *Queries) GetRefreshTokenByHashForUpdate(ctx context.Context, tokenHash 
 }
 
 const getUserByEmail = `-- name: GetUserByEmail :one
-SELECT id, email::text AS email, password_hash, created_at
+SELECT id, email::text AS email, password_hash, roles, created_at
 FROM users
 WHERE email = $1
 `
@@ -77,6 +79,7 @@ type GetUserByEmailRow struct {
 	ID           uuid.UUID `json:"id"`
 	Email        string    `json:"email"`
 	PasswordHash string    `json:"password_hash"`
+	Roles        []string  `json:"roles"`
 	CreatedAt    time.Time `json:"created_at"`
 }
 
@@ -87,13 +90,14 @@ func (q *Queries) GetUserByEmail(ctx context.Context, email string) (GetUserByEm
 		&i.ID,
 		&i.Email,
 		&i.PasswordHash,
+		&i.Roles,
 		&i.CreatedAt,
 	)
 	return i, err
 }
 
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, email::text AS email, password_hash, created_at
+SELECT id, email::text AS email, password_hash, roles, created_at
 FROM users
 WHERE id = $1
 `
@@ -102,6 +106,7 @@ type GetUserByIDRow struct {
 	ID           uuid.UUID `json:"id"`
 	Email        string    `json:"email"`
 	PasswordHash string    `json:"password_hash"`
+	Roles        []string  `json:"roles"`
 	CreatedAt    time.Time `json:"created_at"`
 }
 
@@ -112,6 +117,7 @@ func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (GetUserByIDRow
 		&i.ID,
 		&i.Email,
 		&i.PasswordHash,
+		&i.Roles,
 		&i.CreatedAt,
 	)
 	return i, err

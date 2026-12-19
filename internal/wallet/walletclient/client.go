@@ -2,11 +2,13 @@ package walletclient
 
 import (
 	"context"
+	"crypto/tls"
 	"time"
 
 	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
@@ -29,8 +31,17 @@ func IsRetryableReadMethod(fullMethod string) bool {
 
 // NewDialConn dials target with default 3s deadline, metadata propagation, and read-only retries.
 func NewDialConn(target string, extraOpts ...grpc.DialOption) (*grpc.ClientConn, error) {
+	return NewDialConnTLS(target, nil, extraOpts...)
+}
+
+// NewDialConnTLS dials target using optional TLS 1.3 mTLS credentials.
+func NewDialConnTLS(target string, tlsCfg *tls.Config, extraOpts ...grpc.DialOption) (*grpc.ClientConn, error) {
+	creds := insecure.NewCredentials()
+	if tlsCfg != nil {
+		creds = credentials.NewTLS(tlsCfg)
+	}
 	opts := []grpc.DialOption{
-		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithTransportCredentials(creds),
 		grpc.WithStatsHandler(otelgrpc.NewClientHandler()),
 		grpc.WithChainUnaryInterceptor(
 			deadlineInterceptor(3*time.Second),

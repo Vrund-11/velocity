@@ -144,6 +144,34 @@ func (q *Queries) CreateTransfer(ctx context.Context, arg CreateTransferParams) 
 	return i, err
 }
 
+const getTransferByID = `-- name: GetTransferByID :one
+SELECT id, user_id, from_wallet_id, to_wallet_id, amount, currency, description, idempotency_key, state, version, next_attempt_at, lease_until, failure_reason, created_at, updated_at, trace_context FROM transfers WHERE id = $1
+`
+
+func (q *Queries) GetTransferByID(ctx context.Context, id uuid.UUID) (Transfer, error) {
+	row := q.db.QueryRow(ctx, getTransferByID, id)
+	var i Transfer
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.FromWalletID,
+		&i.ToWalletID,
+		&i.Amount,
+		&i.Currency,
+		&i.Description,
+		&i.IdempotencyKey,
+		&i.State,
+		&i.Version,
+		&i.NextAttemptAt,
+		&i.LeaseUntil,
+		&i.FailureReason,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.TraceContext,
+	)
+	return i, err
+}
+
 const getTransferByIDForUser = `-- name: GetTransferByIDForUser :one
 SELECT id, user_id, from_wallet_id, to_wallet_id, amount, currency, description, idempotency_key, state, version, next_attempt_at, lease_until, failure_reason, created_at, updated_at, trace_context
 FROM transfers
@@ -212,6 +240,28 @@ func (q *Queries) GetTransferByUserAndKey(ctx context.Context, arg GetTransferBy
 		&i.TraceContext,
 	)
 	return i, err
+}
+
+const insertAuditLog = `-- name: InsertAuditLog :exec
+INSERT INTO audit_log (actor_id, action, target_id, metadata)
+VALUES ($1, $2, $3, $4)
+`
+
+type InsertAuditLogParams struct {
+	ActorID  uuid.UUID `json:"actor_id"`
+	Action   string    `json:"action"`
+	TargetID uuid.UUID `json:"target_id"`
+	Metadata []byte    `json:"metadata"`
+}
+
+func (q *Queries) InsertAuditLog(ctx context.Context, arg InsertAuditLogParams) error {
+	_, err := q.db.Exec(ctx, insertAuditLog,
+		arg.ActorID,
+		arg.Action,
+		arg.TargetID,
+		arg.Metadata,
+	)
+	return err
 }
 
 const insertRiskDecision = `-- name: InsertRiskDecision :exec
@@ -350,6 +400,48 @@ func (q *Queries) TransitionReviewTransfer(ctx context.Context, arg TransitionRe
 		arg.State,
 		arg.FailureReason,
 	)
+	var i Transfer
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.FromWalletID,
+		&i.ToWalletID,
+		&i.Amount,
+		&i.Currency,
+		&i.Description,
+		&i.IdempotencyKey,
+		&i.State,
+		&i.Version,
+		&i.NextAttemptAt,
+		&i.LeaseUntil,
+		&i.FailureReason,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.TraceContext,
+	)
+	return i, err
+}
+
+const transitionReviewTransferByID = `-- name: TransitionReviewTransferByID :one
+UPDATE transfers
+SET state = $2,
+    version = version + 1,
+    lease_until = NULL,
+    next_attempt_at = now(),
+    failure_reason = $3,
+    updated_at = now()
+WHERE id = $1 AND state = 'in_review'
+RETURNING id, user_id, from_wallet_id, to_wallet_id, amount, currency, description, idempotency_key, state, version, next_attempt_at, lease_until, failure_reason, created_at, updated_at, trace_context
+`
+
+type TransitionReviewTransferByIDParams struct {
+	ID            uuid.UUID   `json:"id"`
+	State         string      `json:"state"`
+	FailureReason pgtype.Text `json:"failure_reason"`
+}
+
+func (q *Queries) TransitionReviewTransferByID(ctx context.Context, arg TransitionReviewTransferByIDParams) (Transfer, error) {
+	row := q.db.QueryRow(ctx, transitionReviewTransferByID, arg.ID, arg.State, arg.FailureReason)
 	var i Transfer
 	err := row.Scan(
 		&i.ID,

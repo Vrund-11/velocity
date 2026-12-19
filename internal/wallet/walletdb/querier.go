@@ -21,6 +21,7 @@ type Querier interface {
 	GetSystemAccountByNameCurrency(ctx context.Context, arg GetSystemAccountByNameCurrencyParams) (GetSystemAccountByNameCurrencyRow, error)
 	GetWalletBalance(ctx context.Context, accountID uuid.UUID) (AccountBalance, error)
 	GetWalletByID(ctx context.Context, id uuid.UUID) (GetWalletByIDRow, error)
+	InsertAuditLog(ctx context.Context, arg InsertAuditLogParams) error
 	InsertEntry(ctx context.Context, arg InsertEntryParams) (Entry, error)
 	ListEntriesForStatement(ctx context.Context, arg ListEntriesForStatementParams) ([]ListEntriesForStatementRow, error)
 	ListWalletEntriesKeyset(ctx context.Context, arg ListWalletEntriesKeysetParams) ([]ListWalletEntriesKeysetRow, error)

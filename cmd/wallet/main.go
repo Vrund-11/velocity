@@ -2,12 +2,14 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
+	"net/http/pprof"
 	"os"
 	"os/signal"
 	"strconv"
@@ -16,8 +18,10 @@ import (
 
 	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials"
 	grpchealth "google.golang.org/grpc/health"
 	"google.golang.org/grpc/health/grpc_health_v1"
+	"google.golang.org/grpc/keepalive"
 	"google.golang.org/grpc/reflection"
 
 	"github.com/vrundupadhyay/payments/db"
@@ -29,6 +33,7 @@ import (
 	"github.com/vrundupadhyay/payments/internal/platform/httpx"
 	"github.com/vrundupadhyay/payments/internal/platform/idempotency"
 	"github.com/vrundupadhyay/payments/internal/platform/logging"
+	"github.com/vrundupadhyay/payments/internal/platform/mtls"
 	"github.com/vrundupadhyay/payments/internal/platform/natsx"
 	"github.com/vrundupadhyay/payments/internal/platform/outbox"
 	"github.com/vrundupadhyay/payments/internal/platform/postgres"
@@ -56,12 +61,20 @@ func newMux(logger *slog.Logger, pingFn func(context.Context) error, handler *wa
 	return httpx.ChainObserved("wallet", mux, logger)
 }
 
-func run(ctx context.Context, env, addr, grpcAddr, dsn, redisAddr, natsURL, pubKeySpec string, maxConns int32, logger *slog.Logger) error {
+func run(ctx context.Context, env, addr, grpcAddr, opsAddr, dsn, redisAddr, natsURL, pubKeySpec, mtlsCA, mtlsCert, mtlsKey string, maxConns int32, logger *slog.Logger) error {
 	pool, err := postgres.NewPool(ctx, dsn, maxConns)
 	if err != nil {
 		return err
 	}
 	defer pool.Close()
+	go postgres.ObservePoolStats(ctx, pool, "wallet", "main")
+
+	reportsPool, err := postgres.NewReportsPool(ctx, dsn, 4)
+	if err != nil {
+		return err
+	}
+	defer reportsPool.Close()
+	go postgres.ObservePoolStats(ctx, reportsPool, "wallet", "reports")
 
 	var cache *redisx.Cache
 	if rClient, rErr := redisx.NewClient(ctx, redisAddr); rErr != nil {
@@ -85,9 +98,9 @@ func run(ctx context.Context, env, addr, grpcAddr, dsn, redisAddr, natsURL, pubK
 	}
 
 	idemStore := idempotency.NewStore(pool, cache, logger)
-	pgStore := wallet.NewPGStore(pool)
+	pgStore := wallet.NewPGStore(pool).WithReportsPool(reportsPool)
 	svc := wallet.NewService(pgStore)
-	go wallet.StartReconciler(ctx, pool, logger)
+	go wallet.StartReconciler(ctx, reportsPool, logger)
 	h := wallet.NewHandler(svc, logger, idemStore.Middleware)
 
 	hm := health.NewManager(health.DrainDelayFromEnv())
@@ -95,6 +108,29 @@ func run(ctx context.Context, env, addr, grpcAddr, dsn, redisAddr, natsURL, pubK
 		Addr:              addr,
 		Handler:           newMux(logger, pool.Ping, h, hm),
 		ReadHeaderTimeout: 5 * time.Second,
+	}
+
+	var opsServer *http.Server
+	if opsAddr != "" {
+		opsMux := http.NewServeMux()
+		opsMux.HandleFunc("/debug/pprof/", pprof.Index)
+		opsMux.HandleFunc("/debug/pprof/cmdline", pprof.Cmdline)
+		opsMux.HandleFunc("/debug/pprof/profile", pprof.Profile)
+		opsMux.HandleFunc("/debug/pprof/symbol", pprof.Symbol)
+		opsMux.HandleFunc("/debug/pprof/trace", pprof.Trace)
+		var opsTLS *tls.Config
+		if mtlsCA != "" && mtlsCert != "" && mtlsKey != "" {
+			opsTLS, err = mtls.ServerTLSConfig(mtlsCA, mtlsCert, mtlsKey, "ops")
+			if err != nil {
+				return err
+			}
+		}
+		opsServer = &http.Server{
+			Addr:              opsAddr,
+			Handler:           opsMux,
+			TLSConfig:         opsTLS,
+			ReadHeaderTimeout: 5 * time.Second,
+		}
 	}
 
 	var grpcSrv *grpc.Server
@@ -109,7 +145,11 @@ func run(ctx context.Context, env, addr, grpcAddr, dsn, redisAddr, natsURL, pubK
 		if err != nil {
 			return err
 		}
-		grpcSrv = grpc.NewServer(
+		serverOpts := []grpc.ServerOption{
+			grpc.KeepaliveParams(keepalive.ServerParameters{
+				MaxConnectionAge:      30 * time.Second,
+				MaxConnectionAgeGrace: 5 * time.Second,
+			}),
 			grpc.StatsHandler(otelgrpc.NewServerHandler()),
 			grpc.ChainUnaryInterceptor(
 				grpcx.UnaryRequestID(),
@@ -118,7 +158,15 @@ func run(ctx context.Context, env, addr, grpcAddr, dsn, redisAddr, natsURL, pubK
 				grpcx.UnaryErrors(),
 				grpcx.UnaryAuth(verifier),
 			),
-		)
+		}
+		if mtlsCA != "" && mtlsCert != "" && mtlsKey != "" {
+			srvTLS, err := mtls.ServerTLSConfig(mtlsCA, mtlsCert, mtlsKey, "gateway", "transfer", "ops")
+			if err != nil {
+				return err
+			}
+			serverOpts = append(serverOpts, grpc.Creds(credentials.NewTLS(srvTLS)))
+		}
+		grpcSrv = grpc.NewServer(serverOpts...)
 		walletv1.RegisterWalletServiceServer(grpcSrv, wallet.NewGRPCServer(svc, idemStore, logger))
 		walletv1.RegisterHoldServiceServer(grpcSrv, wallet.NewHoldGRPCServer(pgStore))
 		hs := grpchealth.NewServer()
@@ -129,13 +177,27 @@ func run(ctx context.Context, env, addr, grpcAddr, dsn, redisAddr, natsURL, pubK
 		}
 	}
 
-	errCh := make(chan error, 2)
+	errCh := make(chan error, 3)
 	go func() {
 		logger.Info("wallet http listening", "addr", httpServer.Addr)
 		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- err
 		}
 	}()
+	if opsServer != nil {
+		go func() {
+			logger.Info("wallet pprof/ops listening", "addr", opsServer.Addr, "mtls", opsServer.TLSConfig != nil)
+			var oErr error
+			if opsServer.TLSConfig != nil {
+				oErr = opsServer.ListenAndServeTLS("", "")
+			} else {
+				oErr = opsServer.ListenAndServe()
+			}
+			if oErr != nil && !errors.Is(oErr, http.ErrServerClosed) {
+				errCh <- oErr
+			}
+		}()
+	}
 	if grpcSrv != nil {
 		go func() {
 			logger.Info("wallet grpc listening", "addr", grpcAddr)
@@ -169,6 +231,9 @@ func run(ctx context.Context, env, addr, grpcAddr, dsn, redisAddr, natsURL, pubK
 		}
 	}
 
+	if opsServer != nil {
+		_ = opsServer.Shutdown(shutdownCtx)
+	}
 	if err := httpServer.Shutdown(shutdownCtx); err != nil {
 		logger.Warn("graceful shutdown failed", "err", err)
 		return err
@@ -194,6 +259,10 @@ func main() {
 	}
 	otelEndpoint := l.String("OTEL_EXPORTER_OTLP_ENDPOINT", "")
 	grpcAddr := l.String("GRPC_ADDR", ":9081")
+	opsAddr := l.String("OPS_ADDR", "")
+	mtlsCA := l.String("MTLS_CA_CERT", "")
+	mtlsCert := l.String("MTLS_CERT", "")
+	mtlsKey := l.String("MTLS_KEY", "")
 	redisAddr := l.String("REDIS_ADDR", "localhost:6379")
 	natsURL := l.String("NATS_URL", "nats://localhost:4222")
 	maxConns := config.Parse(l, "DB_MAX_CONNS", int32(20), func(s string) (int32, error) {
@@ -238,7 +307,7 @@ func main() {
 		_ = shutdownOTel(tCtx)
 	}()
 
-	if err := run(ctx, env, addr, grpcAddr, dsn, redisAddr, natsURL, pubKeySpec, maxConns, logger); err != nil {
+	if err := run(ctx, env, addr, grpcAddr, opsAddr, dsn, redisAddr, natsURL, pubKeySpec, mtlsCA, mtlsCert, mtlsKey, maxConns, logger); err != nil {
 		logger.Error("server exited with error", "err", err)
 		os.Exit(1)
 	}

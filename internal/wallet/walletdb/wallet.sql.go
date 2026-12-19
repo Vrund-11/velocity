@@ -296,6 +296,28 @@ func (q *Queries) GetWalletByID(ctx context.Context, id uuid.UUID) (GetWalletByI
 	return i, err
 }
 
+const insertAuditLog = `-- name: InsertAuditLog :exec
+INSERT INTO audit_log (actor_id, action, target_id, metadata)
+VALUES ($1, $2, $3, $4)
+`
+
+type InsertAuditLogParams struct {
+	ActorID  uuid.UUID `json:"actor_id"`
+	Action   string    `json:"action"`
+	TargetID uuid.UUID `json:"target_id"`
+	Metadata []byte    `json:"metadata"`
+}
+
+func (q *Queries) InsertAuditLog(ctx context.Context, arg InsertAuditLogParams) error {
+	_, err := q.db.Exec(ctx, insertAuditLog,
+		arg.ActorID,
+		arg.Action,
+		arg.TargetID,
+		arg.Metadata,
+	)
+	return err
+}
+
 const insertEntry = `-- name: InsertEntry :one
 INSERT INTO entries (transaction_id, account_id, direction, amount, currency)
 VALUES ($1, $2, $3, $4, $5)

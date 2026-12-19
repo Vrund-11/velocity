@@ -227,7 +227,7 @@ services:
       APP_ENV: prod
       HTTP_ADDR: ":8083"
       DB_DSN: postgres://payments:payments@postgres:5432/transfer?sslmode=disable
-      WALLET_GRPC_ADDR: wallet:9081
+      WALLET_GRPC_ADDR: ${WALLET_GRPC_ADDR:-wallet:9081}
       NATS_URL: nats://nats:4222
       REDIS_ADDR: redis:6379
       JWT_PUBLIC_KEY: /secrets/dev-public.pem
@@ -303,7 +303,7 @@ services:
       AUTH_URL: http://auth:8082
       WALLET_GRPC_ADDR: wallet:9081
       WALLET_HTTP_URL: http://wallet:8081
-      TRANSFER_URL: http://transfer:8083
+      TRANSFER_URL: ${TRANSFER_URL:-http://transfer:8083}
       WEBHOOK_URL: http://webhook:8085
       REDIS_ADDR: redis:6379
       JWT_PUBLIC_KEY: /secrets/dev-public.pem
@@ -382,6 +382,23 @@ services:
       timeout: 3s
       retries: 5
       start_period: 5s
+
+  toxiproxy:
+    profiles: ["chaos"]
+    image: ghcr.io/shopify/toxiproxy:2.11.0
+    container_name: payments-toxiproxy
+    command: ["-host=0.0.0.0", "-config=/config/toxiproxy.json"]
+    ports:
+      - "8474:8474"
+      - "18083:18083"
+      - "19081:19081"
+    volumes:
+      - ./deploy/chaos/toxiproxy.json:/config/toxiproxy.json:ro
+    depends_on:
+      wallet:
+        condition: service_healthy
+      transfer:
+        condition: service_healthy
 
 volumes:
   pgdata: {}
