@@ -58,37 +58,47 @@ func BodyLimit(maxBytes int64) func(http.Handler) http.Handler {
 }
 
 type Server struct {
-	authURL   *url.URL
-	wallet    walletv1.WalletServiceClient
-	verifier  *authn.Verifier
-	limiter   *ratelimit.Limiter
-	logger    *slog.Logger
-	origins   []string
-	authProxy *httputil.ReverseProxy
+	authURL       *url.URL
+	transferURL   *url.URL
+	wallet        walletv1.WalletServiceClient
+	verifier      *authn.Verifier
+	limiter       *ratelimit.Limiter
+	logger        *slog.Logger
+	origins       []string
+	authProxy     *httputil.ReverseProxy
+	transferProxy *httputil.ReverseProxy
 }
 
-func NewServer(authBaseURL string, wc walletv1.WalletServiceClient, verifier *authn.Verifier, limiter *ratelimit.Limiter, logger *slog.Logger, allowedOrigins []string) (*Server, error) {
+func NewServer(authBaseURL, transferBaseURL string, wc walletv1.WalletServiceClient, verifier *authn.Verifier, limiter *ratelimit.Limiter, logger *slog.Logger, allowedOrigins []string) (*Server, error) {
 	u, err := url.Parse(authBaseURL)
 	if err != nil {
 		return nil, err
 	}
-	proxy := &httputil.ReverseProxy{
-		Rewrite: func(pr *httputil.ProxyRequest) {
-			pr.SetURL(u)
-			pr.SetXForwarded()
-			if reqID := logging.RequestID(pr.In.Context()); reqID != "" {
-				pr.Out.Header.Set("X-Request-ID", reqID)
-			}
-		},
+	tu, err := url.Parse(transferBaseURL)
+	if err != nil {
+		return nil, err
+	}
+	newProxy := func(target *url.URL) *httputil.ReverseProxy {
+		return &httputil.ReverseProxy{
+			Rewrite: func(pr *httputil.ProxyRequest) {
+				pr.SetURL(target)
+				pr.SetXForwarded()
+				if reqID := logging.RequestID(pr.In.Context()); reqID != "" {
+					pr.Out.Header.Set("X-Request-ID", reqID)
+				}
+			},
+		}
 	}
 	return &Server{
-		authURL:   u,
-		wallet:    wc,
-		verifier:  verifier,
-		limiter:   limiter,
-		logger:    logger,
-		origins:   allowedOrigins,
-		authProxy: proxy,
+		authURL:       u,
+		transferURL:   tu,
+		wallet:        wc,
+		verifier:      verifier,
+		limiter:       limiter,
+		logger:        logger,
+		origins:       allowedOrigins,
+		authProxy:     newProxy(u),
+		transferProxy: newProxy(tu),
 	}, nil
 }
 
@@ -112,7 +122,8 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /v1/wallets/{id}/balance", protect(s.getBalance))
 	mux.Handle("POST /v1/wallets/{id}/deposits", protect(s.deposit))
 	mux.Handle("GET /v1/wallets/{id}/entries", protect(s.getEntries))
-	mux.Handle("POST /v1/transfers", protect(s.transfer))
+	mux.Handle("POST /v1/transfers", authMW(userRateMW(s.transferProxy)))
+	mux.Handle("GET /v1/transfers/{id}", authMW(userRateMW(s.transferProxy)))
 
 	return httpx.Chain(CORSMiddleware(s.origins)(BodyLimit(gatewayBodyLimitBytes)(mux)), s.logger)
 }
@@ -228,42 +239,6 @@ func (s *Server) getEntries(w http.ResponseWriter, r *http.Request) {
 		out["next_cursor"] = resp.GetNextCursor()
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)
-}
-
-func (s *Server) transfer(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		FromWalletID string `json:"from_wallet_id"`
-		ToWalletID   string `json:"to_wallet_id"`
-		Amount       int64  `json:"amount"`
-		Description  string `json:"description"`
-	}
-	if err := httpx.DecodeJSON(w, r, &req); err != nil {
-		httpx.Error(w, r, s.logger, err)
-		return
-	}
-	ctx := r.Context()
-	if ik := r.Header.Get("Idempotency-Key"); ik != "" {
-		ctx = metadata.AppendToOutgoingContext(ctx, grpcx.IdempotencyMeta, ik)
-	}
-	resp, err := s.wallet.Transfer(ctx, &walletv1.TransferRequest{
-		FromWalletId: req.FromWalletID,
-		ToWalletId:   req.ToWalletID,
-		Amount:       req.Amount,
-		Description:  req.Description,
-	})
-	if err != nil {
-		httpx.Error(w, r, s.logger, grpcx.FromError(err))
-		return
-	}
-	httpx.WriteJSON(w, http.StatusCreated, map[string]any{
-		"transaction_id": resp.GetTransactionId(),
-		"from_wallet_id": resp.GetFromWalletId(),
-		"to_wallet_id":   resp.GetToWalletId(),
-		"amount":         resp.GetAmount(),
-		"currency":       resp.GetCurrency(),
-		"description":    resp.GetDescription(),
-		"created_at":     resp.GetCreatedAt().AsTime(),
-	})
 }
 
 func walletToJSON(w *walletv1.Wallet) map[string]any {

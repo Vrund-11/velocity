@@ -14,7 +14,9 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/vrundupadhyay/payments/internal/platform/apperr"
+	"github.com/vrundupadhyay/payments/internal/platform/events"
 	"github.com/vrundupadhyay/payments/internal/platform/idempotency"
+	"github.com/vrundupadhyay/payments/internal/platform/outbox"
 	"github.com/vrundupadhyay/payments/internal/platform/postgres"
 	"github.com/vrundupadhyay/payments/internal/wallet/walletdb"
 )
@@ -195,6 +197,19 @@ func (s *PGStore) Deposit(ctx context.Context, walletID uuid.UUID, amount int64,
 			Currency:      w.Currency,
 			ReferenceID:   referenceID,
 			Balance:       bal.Balance,
+		}
+
+		_, err = outbox.AppendEventTx(ctx, tx, events.SubjectDepositCompleted, w.ID, events.DepositCompletedData{
+			TransactionID: createdTx.ID,
+			WalletID:      w.ID,
+			UserID:        uuid.UUID(w.OwnerID.Bytes),
+			Amount:        amount,
+			Currency:      w.Currency,
+			ReferenceID:   referenceID,
+			Balance:       bal.Balance,
+		})
+		if err != nil {
+			return err
 		}
 		return nil
 	}

@@ -4,6 +4,8 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/google/uuid"
+
 	"github.com/vrundupadhyay/payments/internal/platform/apperr"
 	"github.com/vrundupadhyay/payments/internal/platform/authn"
 	"github.com/vrundupadhyay/payments/internal/platform/httpx"
@@ -25,6 +27,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/auth/refresh", h.refresh)
 	mux.HandleFunc("POST /v1/auth/logout", h.logout)
 	mux.Handle("GET /v1/auth/me", authn.HTTPMiddleware(h.verifier, h.logger)(http.HandlerFunc(h.me)))
+	mux.HandleFunc("GET /internal/users/{id}", h.internalGetUser)
 }
 
 type authCredsReq struct {
@@ -103,4 +106,21 @@ func (h *Handler) me(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, u)
+}
+
+func (h *Handler) internalGetUser(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		httpx.Error(w, r, h.logger, apperr.Validation("invalid id", map[string]string{"id": "must be a valid UUID"}))
+		return
+	}
+	u, err := h.svc.Me(r.Context(), id)
+	if err != nil {
+		httpx.Error(w, r, h.logger, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{
+		"id":    u.ID.String(),
+		"email": u.Email,
+	})
 }

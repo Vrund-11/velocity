@@ -24,6 +24,8 @@ import (
 	"github.com/vrundupadhyay/payments/internal/platform/httpx"
 	"github.com/vrundupadhyay/payments/internal/platform/idempotency"
 	"github.com/vrundupadhyay/payments/internal/platform/logging"
+	"github.com/vrundupadhyay/payments/internal/platform/natsx"
+	"github.com/vrundupadhyay/payments/internal/platform/outbox"
 	"github.com/vrundupadhyay/payments/internal/platform/postgres"
 	redisx "github.com/vrundupadhyay/payments/internal/platform/redis"
 	"github.com/vrundupadhyay/payments/internal/wallet"
@@ -52,7 +54,7 @@ func newMux(logger *slog.Logger, pingFn func(context.Context) error, handler *wa
 	return httpx.Chain(mux, logger)
 }
 
-func run(ctx context.Context, env, addr, grpcAddr, dsn, redisAddr, pubKeySpec string, maxConns int32, logger *slog.Logger) error {
+func run(ctx context.Context, env, addr, grpcAddr, dsn, redisAddr, natsURL, pubKeySpec string, maxConns int32, logger *slog.Logger) error {
 	pool, err := postgres.NewPool(ctx, dsn, maxConns)
 	if err != nil {
 		return err
@@ -67,8 +69,22 @@ func run(ctx context.Context, env, addr, grpcAddr, dsn, redisAddr, pubKeySpec st
 		cache = redisx.NewIdempotencyCache(rClient, logger, time.Hour)
 	}
 
+	if natsURL != "" {
+		if nc, js, nErr := natsx.Connect(natsURL); nErr != nil {
+			logger.Warn("nats unavailable; outbox relay disabled", "url", natsURL, "err", nErr)
+		} else {
+			defer nc.Close()
+			if sErr := natsx.EnsureStreams(ctx, js); sErr != nil {
+				logger.Warn("ensure nats streams failed", "err", sErr)
+			}
+			relay := outbox.NewRelay(pool, js, logger)
+			go func() { _ = relay.Run(ctx) }()
+		}
+	}
+
 	idemStore := idempotency.NewStore(pool, cache, logger)
-	svc := wallet.NewService(wallet.NewPGStore(pool))
+	pgStore := wallet.NewPGStore(pool)
+	svc := wallet.NewService(pgStore)
 	h := wallet.NewHandler(svc, logger, idemStore.Middleware)
 
 	httpServer := &http.Server{
@@ -99,6 +115,7 @@ func run(ctx context.Context, env, addr, grpcAddr, dsn, redisAddr, pubKeySpec st
 			),
 		)
 		walletv1.RegisterWalletServiceServer(grpcSrv, wallet.NewGRPCServer(svc, idemStore, logger))
+		walletv1.RegisterHoldServiceServer(grpcSrv, wallet.NewHoldGRPCServer(pgStore))
 		hs := health.NewServer()
 		hs.SetServingStatus("", grpc_health_v1.HealthCheckResponse_SERVING)
 		grpc_health_v1.RegisterHealthServer(grpcSrv, hs)
@@ -160,6 +177,7 @@ func main() {
 	addr := l.String("HTTP_ADDR", ":8081")
 	grpcAddr := l.String("GRPC_ADDR", ":9081")
 	redisAddr := l.String("REDIS_ADDR", "localhost:6379")
+	natsURL := l.String("NATS_URL", "nats://localhost:4222")
 	maxConns := config.Parse(l, "DB_MAX_CONNS", int32(20), func(s string) (int32, error) {
 		n, err := strconv.ParseInt(s, 10, 32)
 		return int32(n), err
@@ -181,7 +199,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	if err := run(ctx, env, addr, grpcAddr, dsn, redisAddr, pubKeySpec, maxConns, logger); err != nil {
+	if err := run(ctx, env, addr, grpcAddr, dsn, redisAddr, natsURL, pubKeySpec, maxConns, logger); err != nil {
 		logger.Error("server exited with error", "err", err)
 		os.Exit(1)
 	}

@@ -190,7 +190,8 @@ func UnaryErrors() grpc.UnaryServerInterceptor {
 
 func isPublicGRPCMethod(fullMethod string) bool {
 	return strings.HasPrefix(fullMethod, "/grpc.health.v1.Health/") ||
-		strings.HasPrefix(fullMethod, "/grpc.reflection.")
+		strings.HasPrefix(fullMethod, "/grpc.reflection.") ||
+		strings.HasPrefix(fullMethod, "/wallet.v1.HoldService/")
 }
 
 func UnaryAuth(v *authn.Verifier) grpc.UnaryServerInterceptor {

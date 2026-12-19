@@ -13,6 +13,39 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const createHold = `-- name: CreateHold :one
+INSERT INTO holds (id, wallet_id, amount, currency, status)
+VALUES ($1, $2, $3, $4, 'held')
+RETURNING id, wallet_id, amount, currency, status, created_at, settled_at
+`
+
+type CreateHoldParams struct {
+	ID       uuid.UUID `json:"id"`
+	WalletID uuid.UUID `json:"wallet_id"`
+	Amount   int64     `json:"amount"`
+	Currency string    `json:"currency"`
+}
+
+func (q *Queries) CreateHold(ctx context.Context, arg CreateHoldParams) (Hold, error) {
+	row := q.db.QueryRow(ctx, createHold,
+		arg.ID,
+		arg.WalletID,
+		arg.Amount,
+		arg.Currency,
+	)
+	var i Hold
+	err := row.Scan(
+		&i.ID,
+		&i.WalletID,
+		&i.Amount,
+		&i.Currency,
+		&i.Status,
+		&i.CreatedAt,
+		&i.SettledAt,
+	)
+	return i, err
+}
+
 const createTransaction = `-- name: CreateTransaction :one
 INSERT INTO transactions (description)
 VALUES ($1)
@@ -59,6 +92,28 @@ func (q *Queries) CreateWalletAccount(ctx context.Context, arg CreateWalletAccou
 		&i.NormalBalance,
 		&i.Kind,
 		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const getHoldByIDForUpdate = `-- name: GetHoldByIDForUpdate :one
+SELECT id, wallet_id, amount, currency, status, created_at, settled_at
+FROM holds
+WHERE id = $1
+FOR UPDATE
+`
+
+func (q *Queries) GetHoldByIDForUpdate(ctx context.Context, id uuid.UUID) (Hold, error) {
+	row := q.db.QueryRow(ctx, getHoldByIDForUpdate, id)
+	var i Hold
+	err := row.Scan(
+		&i.ID,
+		&i.WalletID,
+		&i.Amount,
+		&i.Currency,
+		&i.Status,
+		&i.CreatedAt,
+		&i.SettledAt,
 	)
 	return i, err
 }
@@ -233,7 +288,7 @@ func (q *Queries) ListWalletEntriesKeyset(ctx context.Context, arg ListWalletEnt
 }
 
 const lockAccountForUpdate = `-- name: LockAccountForUpdate :one
-SELECT id, owner_id, name, currency, normal_balance, kind, created_at
+SELECT id, owner_id, name, currency, normal_balance, kind, frozen, created_at
 FROM accounts
 WHERE id = $1
 FOR UPDATE
@@ -246,6 +301,7 @@ type LockAccountForUpdateRow struct {
 	Currency      string         `json:"currency"`
 	NormalBalance EntryDirection `json:"normal_balance"`
 	Kind          AccountKind    `json:"kind"`
+	Frozen        bool           `json:"frozen"`
 	CreatedAt     time.Time      `json:"created_at"`
 }
 
@@ -259,7 +315,52 @@ func (q *Queries) LockAccountForUpdate(ctx context.Context, id uuid.UUID) (LockA
 		&i.Currency,
 		&i.NormalBalance,
 		&i.Kind,
+		&i.Frozen,
 		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const markHoldCaptured = `-- name: MarkHoldCaptured :one
+UPDATE holds
+SET status = 'captured', settled_at = now()
+WHERE id = $1
+RETURNING id, wallet_id, amount, currency, status, created_at, settled_at
+`
+
+func (q *Queries) MarkHoldCaptured(ctx context.Context, id uuid.UUID) (Hold, error) {
+	row := q.db.QueryRow(ctx, markHoldCaptured, id)
+	var i Hold
+	err := row.Scan(
+		&i.ID,
+		&i.WalletID,
+		&i.Amount,
+		&i.Currency,
+		&i.Status,
+		&i.CreatedAt,
+		&i.SettledAt,
+	)
+	return i, err
+}
+
+const markHoldReleased = `-- name: MarkHoldReleased :one
+UPDATE holds
+SET status = 'released', settled_at = now()
+WHERE id = $1
+RETURNING id, wallet_id, amount, currency, status, created_at, settled_at
+`
+
+func (q *Queries) MarkHoldReleased(ctx context.Context, id uuid.UUID) (Hold, error) {
+	row := q.db.QueryRow(ctx, markHoldReleased, id)
+	var i Hold
+	err := row.Scan(
+		&i.ID,
+		&i.WalletID,
+		&i.Amount,
+		&i.Currency,
+		&i.Status,
+		&i.CreatedAt,
+		&i.SettledAt,
 	)
 	return i, err
 }

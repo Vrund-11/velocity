@@ -9,10 +9,33 @@ FROM accounts
 WHERE id = $1 AND kind = 'wallet';
 
 -- name: LockAccountForUpdate :one
-SELECT id, owner_id, name, currency, normal_balance, kind, created_at
+SELECT id, owner_id, name, currency, normal_balance, kind, frozen, created_at
 FROM accounts
 WHERE id = $1
 FOR UPDATE;
+
+-- name: CreateHold :one
+INSERT INTO holds (id, wallet_id, amount, currency, status)
+VALUES ($1, $2, $3, $4, 'held')
+RETURNING id, wallet_id, amount, currency, status, created_at, settled_at;
+
+-- name: GetHoldByIDForUpdate :one
+SELECT id, wallet_id, amount, currency, status, created_at, settled_at
+FROM holds
+WHERE id = $1
+FOR UPDATE;
+
+-- name: MarkHoldCaptured :one
+UPDATE holds
+SET status = 'captured', settled_at = now()
+WHERE id = $1
+RETURNING id, wallet_id, amount, currency, status, created_at, settled_at;
+
+-- name: MarkHoldReleased :one
+UPDATE holds
+SET status = 'released', settled_at = now()
+WHERE id = $1
+RETURNING id, wallet_id, amount, currency, status, created_at, settled_at;
 
 -- name: GetSystemAccountByNameCurrency :one
 SELECT id, owner_id, name, currency, normal_balance, kind, created_at

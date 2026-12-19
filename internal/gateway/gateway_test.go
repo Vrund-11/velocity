@@ -89,7 +89,7 @@ func TestGatewayAuthGRPCOwnershipAndCrossTenant404(t *testing.T) {
 	}
 	defer func() { _ = conn.Close() }()
 
-	gw, err := gateway.NewServer(authTS.URL, walletclient.NewClient(conn), verifier, ratelimit.NewLimiter(nil, logger), logger, []string{"http://localhost:3000"})
+	gw, err := gateway.NewServer(authTS.URL, authTS.URL, walletclient.NewClient(conn), verifier, ratelimit.NewLimiter(nil, logger), logger, []string{"http://localhost:3000"})
 	if err != nil {
 		t.Fatal(err)
 	}

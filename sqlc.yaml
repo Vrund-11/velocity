@@ -30,3 +30,33 @@ sql:
             go_type: "github.com/google/uuid.UUID"
           - db_type: "timestamptz"
             go_type: "time.Time"
+  - engine: "postgresql"
+    schema: "db/transfer/migrations"
+    queries: "db/transfer/queries"
+    gen:
+      go:
+        package: "transferdb"
+        out: "internal/transfer/transferdb"
+        sql_package: "pgx/v5"
+        emit_json_tags: true
+        emit_interface: true
+        overrides:
+          - db_type: "uuid"
+            go_type: "github.com/google/uuid.UUID"
+          - db_type: "timestamptz"
+            go_type: "time.Time"
+  - engine: "postgresql"
+    schema: "db/notification/migrations"
+    queries: "db/notification/queries"
+    gen:
+        go:
+          package: "notifydb"
+          out: "internal/notification/notifydb"
+          sql_package: "pgx/v5"
+          emit_json_tags: true
+          emit_interface: true
+          overrides:
+            - db_type: "uuid"
+              go_type: "github.com/google/uuid.UUID"
+            - db_type: "timestamptz"
+              go_type: "time.Time"

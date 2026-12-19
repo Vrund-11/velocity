@@ -25,6 +25,7 @@ func main() {
 	env := l.OneOf("APP_ENV", "dev", "dev", "prod")
 	addr := l.String("HTTP_ADDR", ":8080")
 	authURL := l.String("AUTH_URL", "http://localhost:8082")
+	transferURL := l.String("TRANSFER_URL", "http://localhost:8083")
 	walletGRPC := l.String("WALLET_GRPC_ADDR", "localhost:9081")
 	redisAddr := l.String("REDIS_ADDR", "localhost:6379")
 	originsRaw := l.String("CORS_ORIGINS", "http://localhost:3000")
@@ -66,7 +67,7 @@ func main() {
 	}
 	defer func() { _ = conn.Close() }()
 
-	srvLogic, err := gateway.NewServer(authURL, walletclient.NewClient(conn), verifier, limiter, logger, strings.Split(originsRaw, ","))
+	srvLogic, err := gateway.NewServer(authURL, transferURL, walletclient.NewClient(conn), verifier, limiter, logger, strings.Split(originsRaw, ","))
 	if err != nil {
 		logger.Error("create gateway server", "err", err)
 		os.Exit(1)

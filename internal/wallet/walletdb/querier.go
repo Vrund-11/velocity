@@ -11,14 +11,18 @@ import (
 )
 
 type Querier interface {
+	CreateHold(ctx context.Context, arg CreateHoldParams) (Hold, error)
 	CreateTransaction(ctx context.Context, description string) (Transaction, error)
 	CreateWalletAccount(ctx context.Context, arg CreateWalletAccountParams) (CreateWalletAccountRow, error)
+	GetHoldByIDForUpdate(ctx context.Context, id uuid.UUID) (Hold, error)
 	GetSystemAccountByNameCurrency(ctx context.Context, arg GetSystemAccountByNameCurrencyParams) (GetSystemAccountByNameCurrencyRow, error)
 	GetWalletBalance(ctx context.Context, accountID uuid.UUID) (AccountBalance, error)
 	GetWalletByID(ctx context.Context, id uuid.UUID) (GetWalletByIDRow, error)
 	InsertEntry(ctx context.Context, arg InsertEntryParams) (Entry, error)
 	ListWalletEntriesKeyset(ctx context.Context, arg ListWalletEntriesKeysetParams) ([]ListWalletEntriesKeysetRow, error)
 	LockAccountForUpdate(ctx context.Context, id uuid.UUID) (LockAccountForUpdateRow, error)
+	MarkHoldCaptured(ctx context.Context, id uuid.UUID) (Hold, error)
+	MarkHoldReleased(ctx context.Context, id uuid.UUID) (Hold, error)
 }
 
 var _ Querier = (*Queries)(nil)

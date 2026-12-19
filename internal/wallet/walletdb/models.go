@@ -105,6 +105,7 @@ type Account struct {
 	NormalBalance EntryDirection `json:"normal_balance"`
 	CreatedAt     time.Time      `json:"created_at"`
 	Kind          AccountKind    `json:"kind"`
+	Frozen        bool           `json:"frozen"`
 }
 
 type AccountBalance struct {
@@ -123,6 +124,16 @@ type Entry struct {
 	CreatedAt     time.Time      `json:"created_at"`
 }
 
+type Hold struct {
+	ID        uuid.UUID          `json:"id"`
+	WalletID  uuid.UUID          `json:"wallet_id"`
+	Amount    int64              `json:"amount"`
+	Currency  string             `json:"currency"`
+	Status    string             `json:"status"`
+	CreatedAt time.Time          `json:"created_at"`
+	SettledAt pgtype.Timestamptz `json:"settled_at"`
+}
+
 type IdempotencyKey struct {
 	Scope        string             `json:"scope"`
 	Key          string             `json:"key"`
@@ -134,6 +145,15 @@ type IdempotencyKey struct {
 	LockedAt     time.Time          `json:"locked_at"`
 	CompletedAt  pgtype.Timestamptz `json:"completed_at"`
 	ExpiresAt    time.Time          `json:"expires_at"`
+}
+
+type Outbox struct {
+	Seq         int64              `json:"seq"`
+	EventID     uuid.UUID          `json:"event_id"`
+	Subject     string             `json:"subject"`
+	Payload     []byte             `json:"payload"`
+	CreatedAt   time.Time          `json:"created_at"`
+	PublishedAt pgtype.Timestamptz `json:"published_at"`
 }
 
 type Transaction struct {

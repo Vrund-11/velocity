@@ -44,6 +44,10 @@ func NewClient(conn *grpc.ClientConn) walletv1.WalletServiceClient {
 	return walletv1.NewWalletServiceClient(conn)
 }
 
+func NewHoldClient(conn *grpc.ClientConn) walletv1.HoldServiceClient {
+	return walletv1.NewHoldServiceClient(conn)
+}
+
 func deadlineInterceptor(d time.Duration) grpc.UnaryClientInterceptor {
 	return func(ctx context.Context, method string, req, reply any, cc *grpc.ClientConn, invoker grpc.UnaryInvoker, opts ...grpc.CallOption) error {
 		if _, hasDeadline := ctx.Deadline(); !hasDeadline {
