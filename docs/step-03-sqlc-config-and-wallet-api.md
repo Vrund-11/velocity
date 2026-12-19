@@ -1,6 +1,6 @@
 # Step 3: Type-Safe SQL (`sqlc` + `pgx`), Config, Logging & Wallet API (Ep 3–5)
 
-**Interactive Companion:** Added in `../interactives/interview/` and `../interactives/position/` (`.md`) after Step 3 completes.
+**Companions:** [Step 3 Q&As](../interactives/interview/step-03-sqlc-config-and-wallet-api.md) · [Step 3 Position](../interactives/position/step-03-sqlc-config-and-wallet-api.md) · [Current Position](../interactives/position/README.md)
 
 ## Goal
 Wire Go to PostgreSQL using compile-time safe SQL (`sqlc` + `pgxpool`), add shared config/logging/error/HTTP platform packages, and ship the Wallet REST API with keyset-paginated ledger entries.

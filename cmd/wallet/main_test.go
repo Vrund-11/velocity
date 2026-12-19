@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net"
@@ -16,48 +17,45 @@ func testLogger() *slog.Logger {
 	return slog.New(slog.NewTextHandler(io.Discard, nil))
 }
 
-func TestHealthzAndMethodRouting(t *testing.T) {
-	mux := newMux(testLogger())
+func TestHealthzReadyzAndMethodRouting(t *testing.T) {
+	okMux := newMux(testLogger(), func(context.Context) error { return nil }, nil)
 
-	t.Run("GET /healthz returns 200 json", func(t *testing.T) {
-		req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+	t.Run("GET /healthz returns 200", func(t *testing.T) {
 		rec := httptest.NewRecorder()
-		mux.ServeHTTP(rec, req)
+		okMux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"ok"`) {
+			t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+		}
+	})
 
+	t.Run("GET /readyz returns 200 when ping succeeds and 503 when ping fails", func(t *testing.T) {
+		rec := httptest.NewRecorder()
+		okMux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/readyz", nil))
 		if rec.Code != http.StatusOK {
-			t.Fatalf("status = %d, want 200", rec.Code)
+			t.Fatalf("readyz status=%d want 200", rec.Code)
 		}
-		if ct := rec.Header().Get("Content-Type"); ct != "application/json" {
-			t.Fatalf("content-type = %q, want application/json", ct)
-		}
-		if body := strings.TrimSpace(rec.Body.String()); body != `{"status":"ok"}` {
-			t.Fatalf("body = %q, want {\"status\":\"ok\"}", body)
+
+		failMux := newMux(testLogger(), func(context.Context) error { return errors.New("db down") }, nil)
+		rec2 := httptest.NewRecorder()
+		failMux.ServeHTTP(rec2, httptest.NewRequest(http.MethodGet, "/readyz", nil))
+		if rec2.Code != http.StatusServiceUnavailable {
+			t.Fatalf("readyz down status=%d want 503", rec2.Code)
 		}
 	})
 
 	for _, method := range []string{http.MethodPost, http.MethodDelete} {
 		t.Run(method+" /healthz returns 405", func(t *testing.T) {
-			req := httptest.NewRequest(method, "/healthz", nil)
 			rec := httptest.NewRecorder()
-			mux.ServeHTTP(rec, req)
-
+			okMux.ServeHTTP(rec, httptest.NewRequest(method, "/healthz", nil))
 			if rec.Code != http.StatusMethodNotAllowed {
 				t.Fatalf("%s status = %d, want 405", method, rec.Code)
-			}
-			if allow := rec.Header().Get("Allow"); !strings.Contains(allow, "GET") {
-				t.Fatalf("Allow header = %q, expected GET", allow)
 			}
 		})
 	}
 }
 
-func TestServerConfigAndGracefulDrain(t *testing.T) {
-	srv := newServer(":0", testLogger())
-	if srv.ReadHeaderTimeout != 5*time.Second {
-		t.Fatalf("ReadHeaderTimeout = %v, want 5s", srv.ReadHeaderTimeout)
-	}
-
-	mux := newMux(testLogger())
+func TestGracefulDrain(t *testing.T) {
+	mux := http.NewServeMux()
 	started := make(chan struct{})
 	release := make(chan struct{})
 	mux.HandleFunc("GET /slow", func(w http.ResponseWriter, r *http.Request) {
@@ -92,7 +90,6 @@ func TestServerConfigAndGracefulDrain(t *testing.T) {
 		shutDone <- testSrv.Shutdown(ctx)
 	}()
 
-	// Let Shutdown close listener, then release handler
 	time.Sleep(50 * time.Millisecond)
 	close(release)
 

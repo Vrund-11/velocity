@@ -15,7 +15,7 @@ Completed: **Yes (`2026-12-19`)** · [Step 1 Spec](../../docs/step-01-setup-and-
   - `payments-nats` (`nats:2.11-alpine`, `:4222` client + `:8222` monitoring with `-js` JetStream enabled)
 - [cmd/wallet/main.go](../../cmd/wallet/main.go) — Stdlib-only `wallet` HTTP server on `:8081` with custom `http.NewServeMux()`, `"GET /healthz"`, `ReadHeaderTimeout: 5s`, `slog` logs, and `10s` `SIGTERM` graceful shutdown.
 - [cmd/wallet/main_test.go](../../cmd/wallet/main_test.go) — Unit tests for `200 /healthz`, `405` on `POST`/`DELETE`, `ReadHeaderTimeout`, and in-flight shutdown drain.
-- [internal/platform/.gitkeep](../../internal/platform/.gitkeep) — Reserved shared platform folder.
+- `internal/platform/.gitkeep` — Reserved shared platform folder (populated in Step 3).
 
 ### Verified Checks
 - `go test -v ./cmd/wallet` → **PASS** (`TestHealthzAndMethodRouting`, `TestServerConfigAndGracefulDrain`). *(Note: `-race` requires CGO/gcc on Windows; runs inside Linux CI/Docker later.)*

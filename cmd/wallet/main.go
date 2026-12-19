@@ -7,31 +7,54 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
+
+	"github.com/vrundupadhyay/payments/internal/platform/config"
+	"github.com/vrundupadhyay/payments/internal/platform/httpx"
+	"github.com/vrundupadhyay/payments/internal/platform/logging"
+	"github.com/vrundupadhyay/payments/internal/platform/postgres"
+	"github.com/vrundupadhyay/payments/internal/wallet"
 )
 
-func newMux(logger *slog.Logger) *http.ServeMux {
+func newMux(logger *slog.Logger, pingFn func(context.Context) error, handler *wallet.Handler) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
-		logger.Info("health check", "remote_addr", r.RemoteAddr)
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(`{"status":"ok"}`))
+		httpx.WriteJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
-	return mux
+	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
+		if pingFn == nil {
+			httpx.WriteJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "not ready"})
+			return
+		}
+		if err := pingFn(r.Context()); err != nil {
+			logger.WarnContext(r.Context(), "readiness ping failed", "err", err)
+			httpx.WriteJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "not ready"})
+			return
+		}
+		httpx.WriteJSON(w, http.StatusOK, map[string]string{"status": "ready"})
+	})
+	if handler != nil {
+		handler.Register(mux)
+	}
+	return httpx.Chain(mux, logger)
 }
 
-func newServer(addr string, logger *slog.Logger) *http.Server {
-	return &http.Server{
+func run(ctx context.Context, addr, dsn string, maxConns int32, logger *slog.Logger) error {
+	pool, err := postgres.NewPool(ctx, dsn, maxConns)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+
+	svc := wallet.NewService(wallet.NewPGStore(pool))
+	h := wallet.NewHandler(svc, logger)
+	server := &http.Server{
 		Addr:              addr,
-		Handler:           newMux(logger),
+		Handler:           newMux(logger, pool.Ping, h),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
-}
-
-func run(ctx context.Context, addr string, logger *slog.Logger) error {
-	server := newServer(addr, logger)
 
 	errCh := make(chan error, 1)
 	go func() {
@@ -64,11 +87,29 @@ func run(ctx context.Context, addr string, logger *slog.Logger) error {
 }
 
 func main() {
-	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
+	l := config.New()
+	env := l.OneOf("APP_ENV", "dev", "dev", "prod")
+	addr := l.String("HTTP_ADDR", ":8081")
+	maxConns := config.Parse(l, "DB_MAX_CONNS", int32(20), func(s string) (int32, error) {
+		n, err := strconv.ParseInt(s, 10, 32)
+		return int32(n), err
+	})
+	var dsn string
+	if env == "prod" {
+		dsn = l.Required("DB_DSN")
+	} else {
+		dsn = l.String("DB_DSN", "postgres://payments:payments@localhost:5433/wallet?sslmode=disable")
+	}
+	logger := logging.New(env, "wallet", "0.1.0")
+	if err := l.Err(); err != nil {
+		logger.Error("invalid configuration", "err", err)
+		os.Exit(1)
+	}
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	if err := run(ctx, ":8081", logger); err != nil {
+	if err := run(ctx, addr, dsn, maxConns, logger); err != nil {
 		logger.Error("server exited with error", "err", err)
 		os.Exit(1)
 	}
