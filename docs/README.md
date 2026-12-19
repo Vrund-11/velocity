@@ -5,11 +5,11 @@ A digital wallet and payments backend built in Go across 11 steps (`Step 0`–`S
 ## Current Project Status
 - **Docs:** Ready (`Step 0`–`Step 10` specs and Break-It labs available).
 - **Step 0 (Tooling, Git & GitHub):** **Done** (`go1.26.7`, all CLI tools verified, `.gitignore` + `main` connected to `https://github.com/Vrund-11/velocity.git`).
-- **Go / Docker Code Built:** `1 / 10` coding steps built (**Step 1 Done**; update as each step passes Quick Check and Break-It Lab).
+- **Go / Docker Code Built:** `2 / 10` coding steps built (**Step 2 Done**; update as each step passes Quick Check and Break-It Lab).
 - **Workspace Root:** `c:\Users\vrund\OneDrive\Desktop\velocity\`
 - **Learning Companions (Markdown files added step-by-step as each step completes):**
-  - Project Standing & Progress: [interactives/position/README.md](../interactives/position/README.md) ([Step 0](../interactives/position/step-00-prerequisites.md) · [Step 1](../interactives/position/step-01-setup-and-skeleton.md))
-  - Interview Q&As: [Step 0 Q&As](../interactives/interview/step-00-prerequisites.md) · [Step 1 Q&As](../interactives/interview/step-01-setup-and-skeleton.md)
+  - Project Standing & Progress: [interactives/position/README.md](../interactives/position/README.md) ([Step 0](../interactives/position/step-00-prerequisites.md) · [Step 1](../interactives/position/step-01-setup-and-skeleton.md) · [Step 2](../interactives/position/step-02-double-entry-ledger.md))
+  - Interview Q&As: [Step 0](../interactives/interview/step-00-prerequisites.md) · [Step 1](../interactives/interview/step-01-setup-and-skeleton.md) · [Step 2](../interactives/interview/step-02-double-entry-ledger.md)
 
 ## How to Learn & Build Simultaneously
 1. Review the step spec in `docs/` (`step-0N-*.md`) to lock in the goal and schema/design rules.
