@@ -21,6 +21,9 @@ func testAuthDSN() string {
 }
 
 func TestRegisterLoginAndRefreshFamilyRevocation(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test in -short mode")
+	}
 	ctx := context.Background()
 	pool, err := postgres.NewPool(ctx, testAuthDSN(), 10)
 	if err != nil {

@@ -12,8 +12,10 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/vrundupadhyay/payments/db"
 	"github.com/vrundupadhyay/payments/internal/notification"
 	"github.com/vrundupadhyay/payments/internal/platform/config"
+	"github.com/vrundupadhyay/payments/internal/platform/health"
 	"github.com/vrundupadhyay/payments/internal/platform/httpx"
 	"github.com/vrundupadhyay/payments/internal/platform/logging"
 	"github.com/vrundupadhyay/payments/internal/platform/natsx"
@@ -21,13 +23,24 @@ import (
 	"github.com/vrundupadhyay/payments/internal/platform/telemetry"
 )
 
+var version = "dev"
+
 func main() {
 	replayDLQ := flag.Bool("replay-dead-letters", false, "replay stored dead_letters rows and exit")
+	healthcheck := flag.Bool("healthcheck", false, "probe local /readyz and exit")
+	runMigrate := flag.Bool("migrate", false, "apply embedded notification migrations and exit")
 	flag.Parse()
 
 	l := config.New()
 	env := l.OneOf("APP_ENV", "dev", "dev", "prod")
 	addr := l.String("HTTP_ADDR", ":8084")
+	if *healthcheck {
+		if err := health.RunCheck(addr); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	otelEndpoint := l.String("OTEL_EXPORTER_OTLP_ENDPOINT", "")
 	natsURL := l.String("NATS_URL", "nats://localhost:4222")
 	authURL := l.String("AUTH_URL", "http://localhost:8082")
@@ -38,10 +51,18 @@ func main() {
 	} else {
 		dsn = l.String("DB_DSN", "postgres://payments:payments@localhost:5433/notification?sslmode=disable")
 	}
-	logger := logging.New(env, "notification", "0.1.0")
+	logger := logging.New(env, "notification", version)
 	if err := l.Err(); err != nil {
 		logger.Error("invalid config", "err", err)
 		os.Exit(1)
+	}
+	if *runMigrate {
+		if err := db.MigrateService(dsn, "notification"); err != nil {
+			logger.Error("notification migration failed", "err", err)
+			os.Exit(1)
+		}
+		logger.Info("notification migrations applied")
+		return
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -97,17 +118,10 @@ func main() {
 		}
 	}()
 
+	hm := health.NewManager(health.DrainDelayFromEnv())
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
-		httpx.WriteJSON(w, http.StatusOK, map[string]string{"status": "ok"})
-	})
-	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
-		if err := pool.Ping(r.Context()); err != nil {
-			httpx.WriteJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "not ready"})
-			return
-		}
-		httpx.WriteJSON(w, http.StatusOK, map[string]string{"status": "ready"})
-	})
+	mux.HandleFunc("GET /healthz", hm.HealthzHandler())
+	mux.HandleFunc("GET /readyz", hm.ReadyzHandler(pool.Ping))
 
 	mux.Handle("GET /metrics", telemetry.MetricsHandler())
 
@@ -133,6 +147,8 @@ func main() {
 	case <-ctx.Done():
 	}
 
+	logger.Info("notification draining before shutdown", "delay", hm.DrainDelay())
+	hm.WaitDrain()
 	shutCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if err := srv.Shutdown(shutCtx); err != nil {

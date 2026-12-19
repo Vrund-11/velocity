@@ -31,6 +31,9 @@ func (s *spyMailer) Send(to, subject, _ string) error {
 }
 
 func TestNotificationDedupAndDLQReplay(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test in -short mode")
+	}
 	ctx := context.Background()
 	nDSN := os.Getenv("TEST_NOTIFICATION_DB_DSN")
 	if nDSN == "" {

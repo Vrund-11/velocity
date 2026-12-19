@@ -1,0 +1,79 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.26"
+      - uses: bufbuild/buf-setup-action@a47c93e0b1648d5651a065437926377d060baa99 # v1.50.0
+      - name: Vet and Staticcheck
+        run: |
+          go vet ./...
+          go run honnef.co/go/tools/cmd/staticcheck@latest ./...
+          buf lint
+
+  unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.26"
+      - name: Short Unit & Fuzz Smoke Tests
+        run: |
+          go test -short -race -count=1 ./...
+          go test -fuzz=FuzzDecodeCursor -fuzztime=10s -run=^$ ./internal/wallet
+
+  integration-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.26"
+      - name: Testcontainers Integration Suite (-race)
+        run: go test -race -count=1 ./...
+
+  images:
+    needs: [lint, unit-tests]
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        service: [gateway, wallet, auth, transfer, notification]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build Distroless Image (${{ matrix.service }})
+        run: docker build --build-arg SERVICE=${{ matrix.service }} --build-arg VERSION=${{ github.sha }} -t velocity-${{ matrix.service }}:ci .
+
+  load-test:
+    needs: [integration-tests, images]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.26"
+      - name: Generate Dev Keys & Start Stack
+        run: |
+          mkdir -p secrets
+          go run ./cmd/auth -gen-keys
+          RATE_LIMIT_AUTH_PER_MIN=1000 RATE_LIMIT_USER_PER_MIN=600 docker compose --profile app up -d --build --wait
+      - name: Install and Run k6 Load Test
+        run: |
+          docker run --rm --network host -v "$PWD/loadtest:/scripts:ro" grafana/k6:latest run /scripts/transfers.js
+      - name: Teardown Stack
+        if: always()
+        run: docker compose --profile app down -v

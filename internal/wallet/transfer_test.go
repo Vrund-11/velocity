@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/vrundupadhyay/payments/internal/platform/postgres"
+	"github.com/vrundupadhyay/payments/internal/platform/testkit"
 	"github.com/vrundupadhyay/payments/internal/wallet"
 )
 
@@ -22,12 +23,16 @@ func testDSN() string {
 }
 
 func TestConcurrentTransfersAndInvariant(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test in -short mode")
+	}
 	ctx := context.Background()
 	pool, err := postgres.NewPool(ctx, testDSN(), 20)
 	if err != nil {
 		t.Skipf("postgres unavailable for concurrency test: %v", err)
 	}
-	defer pool.Close()
+	t.Cleanup(pool.Close)
+	testkit.RegisterCheckBooks(t, pool)
 
 	svc := wallet.NewService(wallet.NewPGStore(pool))
 

@@ -31,6 +31,9 @@ import (
 )
 
 func TestGatewayAuthGRPCOwnershipAndCrossTenant404(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test in -short mode")
+	}
 	ctx := context.Background()
 	wDSN := os.Getenv("TEST_WALLET_DB_DSN")
 	if wDSN == "" {

@@ -3,10 +3,13 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -14,7 +17,7 @@ import (
 	"github.com/vrundupadhyay/payments/internal/gateway"
 	"github.com/vrundupadhyay/payments/internal/platform/authn"
 	"github.com/vrundupadhyay/payments/internal/platform/config"
-	"github.com/vrundupadhyay/payments/internal/platform/httpx"
+	"github.com/vrundupadhyay/payments/internal/platform/health"
 	"github.com/vrundupadhyay/payments/internal/platform/logging"
 	"github.com/vrundupadhyay/payments/internal/platform/ratelimit"
 	redisx "github.com/vrundupadhyay/payments/internal/platform/redis"
@@ -22,24 +25,38 @@ import (
 	"github.com/vrundupadhyay/payments/internal/wallet/walletclient"
 )
 
+var version = "dev"
+
 func main() {
+	healthcheck := flag.Bool("healthcheck", false, "probe local /readyz and exit")
+	flag.Parse()
+
 	l := config.New()
 	env := l.OneOf("APP_ENV", "dev", "dev", "prod")
 	addr := l.String("HTTP_ADDR", ":8080")
 	metricsAddr := l.String("METRICS_ADDR", ":9080")
+	if *healthcheck {
+		if err := health.RunCheck(metricsAddr); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	otelEndpoint := l.String("OTEL_EXPORTER_OTLP_ENDPOINT", "")
 	authURL := l.String("AUTH_URL", "http://localhost:8082")
 	transferURL := l.String("TRANSFER_URL", "http://localhost:8083")
 	walletGRPC := l.String("WALLET_GRPC_ADDR", "localhost:9081")
 	redisAddr := l.String("REDIS_ADDR", "localhost:6379")
 	originsRaw := l.String("CORS_ORIGINS", "http://localhost:3000")
+	authRate := config.Parse(l, "RATE_LIMIT_AUTH_PER_MIN", 20, strconv.Atoi)
+	userRate := config.Parse(l, "RATE_LIMIT_USER_PER_MIN", 120, strconv.Atoi)
 	var pubKeySpec string
 	if env == "prod" {
 		pubKeySpec = l.Required("JWT_PUBLIC_KEY")
 	} else {
 		pubKeySpec = l.String("JWT_PUBLIC_KEY", "secrets/dev-public.pem")
 	}
-	logger := logging.New(env, "gateway", "0.1.0")
+	logger := logging.New(env, "gateway", version)
 	if err := l.Err(); err != nil {
 		logger.Error("invalid config", "err", err)
 		os.Exit(1)
@@ -87,7 +104,10 @@ func main() {
 		logger.Error("create gateway server", "err", err)
 		os.Exit(1)
 	}
+	srvLogic.SetAuthRateLimit(authRate)
+	srvLogic.SetUserRateLimit(userRate)
 
+	hm := health.NewManager(health.DrainDelayFromEnv())
 	srv := &http.Server{
 		Addr:              addr,
 		Handler:           srvLogic.Handler(),
@@ -95,12 +115,8 @@ func main() {
 	}
 
 	opsMux := http.NewServeMux()
-	opsMux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
-		httpx.WriteJSON(w, http.StatusOK, map[string]string{"status": "ok"})
-	})
-	opsMux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
-		httpx.WriteJSON(w, http.StatusOK, map[string]string{"status": "ready"})
-	})
+	opsMux.HandleFunc("GET /healthz", hm.HealthzHandler())
+	opsMux.HandleFunc("GET /readyz", hm.ReadyzHandler(nil))
 	opsMux.Handle("GET /metrics", telemetry.MetricsHandler())
 	opsSrv := &http.Server{
 		Addr:              metricsAddr,
@@ -131,7 +147,8 @@ func main() {
 	case <-ctx.Done():
 	}
 
-	logger.Info("gateway shutting down")
+	logger.Info("gateway draining before shutdown", "delay", hm.DrainDelay())
+	hm.WaitDrain()
 	shutCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	_ = opsSrv.Shutdown(shutCtx)

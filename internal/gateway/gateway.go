@@ -66,8 +66,24 @@ type Server struct {
 	limiter       *ratelimit.Limiter
 	logger        *slog.Logger
 	origins       []string
+	authRateLimit int
+	userRateLimit int
 	authProxy     *httputil.ReverseProxy
 	transferProxy *httputil.ReverseProxy
+}
+
+// SetAuthRateLimit overrides the default 20 req/min auth edge rate limit.
+func (s *Server) SetAuthRateLimit(perMin int) {
+	if perMin > 0 {
+		s.authRateLimit = perMin
+	}
+}
+
+// SetUserRateLimit overrides the default 120 req/min authenticated caller rate limit.
+func (s *Server) SetUserRateLimit(perMin int) {
+	if perMin > 0 {
+		s.userRateLimit = perMin
+	}
 }
 
 func NewServer(authBaseURL, transferBaseURL string, wc walletv1.WalletServiceClient, verifier *authn.Verifier, limiter *ratelimit.Limiter, logger *slog.Logger, allowedOrigins []string) (*Server, error) {
@@ -99,6 +115,8 @@ func NewServer(authBaseURL, transferBaseURL string, wc walletv1.WalletServiceCli
 		limiter:       limiter,
 		logger:        logger,
 		origins:       allowedOrigins,
+		authRateLimit: 20,
+		userRateLimit: 120,
 		authProxy:     newProxy(u),
 		transferProxy: newProxy(tu),
 	}, nil
@@ -110,11 +128,19 @@ func (s *Server) Handler() http.Handler {
 		httpx.WriteJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
 
-	authRateMW := s.limiter.Middleware(20, 20, ratelimit.ClientIPKey)
+	authLimit := s.authRateLimit
+	if authLimit <= 0 {
+		authLimit = 20
+	}
+	authRateMW := s.limiter.Middleware(authLimit, authLimit, ratelimit.ClientIPKey)
 	mux.Handle("/v1/auth/", authRateMW(s.authProxy))
 
 	authMW := authn.HTTPMiddleware(s.verifier, s.logger)
-	userRateMW := s.limiter.Middleware(120, 120, ratelimit.CallerOrIPKey)
+	limit := s.userRateLimit
+	if limit <= 0 {
+		limit = 120
+	}
+	userRateMW := s.limiter.Middleware(limit, limit, ratelimit.CallerOrIPKey)
 	protect := func(fn http.HandlerFunc) http.Handler {
 		return authMW(userRateMW(fn))
 	}

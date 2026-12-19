@@ -7,16 +7,21 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/vrundupadhyay/payments/internal/platform/postgres"
+	"github.com/vrundupadhyay/payments/internal/platform/testkit"
 	"github.com/vrundupadhyay/payments/internal/wallet"
 )
 
 func TestHoldCaptureAndFrozenCompensationRelease(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test in -short mode")
+	}
 	ctx := context.Background()
 	pool, err := postgres.NewPool(ctx, testDSN(), 10)
 	if err != nil {
 		t.Skipf("postgres unavailable: %v", err)
 	}
-	defer pool.Close()
+	t.Cleanup(pool.Close)
+	testkit.RegisterCheckBooks(t, pool)
 
 	store := wallet.NewPGStore(pool)
 	svc := wallet.NewService(store)

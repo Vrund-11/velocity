@@ -349,6 +349,9 @@ func DecodeCursor(cursor string) (int64, error) {
 	if cursor == "" {
 		return 0, nil
 	}
+	if len(cursor) > 1024 {
+		return 0, errors.New("cursor exceeds maximum length")
+	}
 	raw, err := base64.RawURLEncoding.DecodeString(cursor)
 	if err != nil {
 		return 0, errors.New("cursor must be valid base64url")

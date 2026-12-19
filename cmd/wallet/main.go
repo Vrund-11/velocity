@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
@@ -14,14 +16,16 @@ import (
 
 	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/health"
+	grpchealth "google.golang.org/grpc/health"
 	"google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/reflection"
 
+	"github.com/vrundupadhyay/payments/db"
 	walletv1 "github.com/vrundupadhyay/payments/gen/wallet/v1"
 	"github.com/vrundupadhyay/payments/internal/platform/authn"
 	"github.com/vrundupadhyay/payments/internal/platform/config"
 	"github.com/vrundupadhyay/payments/internal/platform/grpcx"
+	"github.com/vrundupadhyay/payments/internal/platform/health"
 	"github.com/vrundupadhyay/payments/internal/platform/httpx"
 	"github.com/vrundupadhyay/payments/internal/platform/idempotency"
 	"github.com/vrundupadhyay/payments/internal/platform/logging"
@@ -33,23 +37,18 @@ import (
 	"github.com/vrundupadhyay/payments/internal/wallet"
 )
 
-func newMux(logger *slog.Logger, pingFn func(context.Context) error, handler *wallet.Handler) http.Handler {
+var version = "dev"
+
+func newMux(logger *slog.Logger, pingFn func(context.Context) error, handler *wallet.Handler, hms ...*health.Manager) http.Handler {
+	var hm *health.Manager
+	if len(hms) > 0 && hms[0] != nil {
+		hm = hms[0]
+	} else {
+		hm = health.NewManager(0)
+	}
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
-		httpx.WriteJSON(w, http.StatusOK, map[string]string{"status": "ok"})
-	})
-	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
-		if pingFn == nil {
-			httpx.WriteJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "not ready"})
-			return
-		}
-		if err := pingFn(r.Context()); err != nil {
-			logger.WarnContext(r.Context(), "readiness ping failed", "err", err)
-			httpx.WriteJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "not ready"})
-			return
-		}
-		httpx.WriteJSON(w, http.StatusOK, map[string]string{"status": "ready"})
-	})
+	mux.HandleFunc("GET /healthz", hm.HealthzHandler())
+	mux.HandleFunc("GET /readyz", hm.ReadyzHandler(pingFn))
 	mux.Handle("GET /metrics", telemetry.MetricsHandler())
 	if handler != nil {
 		handler.Register(mux)
@@ -90,9 +89,10 @@ func run(ctx context.Context, env, addr, grpcAddr, dsn, redisAddr, natsURL, pubK
 	svc := wallet.NewService(pgStore)
 	h := wallet.NewHandler(svc, logger, idemStore.Middleware)
 
+	hm := health.NewManager(health.DrainDelayFromEnv())
 	httpServer := &http.Server{
 		Addr:              addr,
-		Handler:           newMux(logger, pool.Ping, h),
+		Handler:           newMux(logger, pool.Ping, h, hm),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
@@ -120,7 +120,7 @@ func run(ctx context.Context, env, addr, grpcAddr, dsn, redisAddr, natsURL, pubK
 		)
 		walletv1.RegisterWalletServiceServer(grpcSrv, wallet.NewGRPCServer(svc, idemStore, logger))
 		walletv1.RegisterHoldServiceServer(grpcSrv, wallet.NewHoldGRPCServer(pgStore))
-		hs := health.NewServer()
+		hs := grpchealth.NewServer()
 		hs.SetServingStatus("", grpc_health_v1.HealthCheckResponse_SERVING)
 		grpc_health_v1.RegisterHealthServer(grpcSrv, hs)
 		if env == "dev" {
@@ -150,7 +150,8 @@ func run(ctx context.Context, env, addr, grpcAddr, dsn, redisAddr, natsURL, pubK
 	case <-ctx.Done():
 	}
 
-	logger.Info("shutting down gracefully")
+	logger.Info("draining before shutdown", "delay", hm.DrainDelay())
+	hm.WaitDrain()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
@@ -176,9 +177,20 @@ func run(ctx context.Context, env, addr, grpcAddr, dsn, redisAddr, natsURL, pubK
 }
 
 func main() {
+	healthcheck := flag.Bool("healthcheck", false, "probe local /readyz and exit")
+	runMigrate := flag.Bool("migrate", false, "apply embedded wallet migrations and exit")
+	flag.Parse()
+
 	l := config.New()
 	env := l.OneOf("APP_ENV", "dev", "dev", "prod")
 	addr := l.String("HTTP_ADDR", ":8081")
+	if *healthcheck {
+		if err := health.RunCheck(addr); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	otelEndpoint := l.String("OTEL_EXPORTER_OTLP_ENDPOINT", "")
 	grpcAddr := l.String("GRPC_ADDR", ":9081")
 	redisAddr := l.String("REDIS_ADDR", "localhost:6379")
@@ -190,15 +202,25 @@ func main() {
 	var dsn, pubKeySpec string
 	if env == "prod" {
 		dsn = l.Required("DB_DSN")
-		pubKeySpec = l.Required("JWT_PUBLIC_KEY")
+		if !*runMigrate {
+			pubKeySpec = l.Required("JWT_PUBLIC_KEY")
+		}
 	} else {
 		dsn = l.String("DB_DSN", "postgres://payments:payments@localhost:5433/wallet?sslmode=disable")
 		pubKeySpec = l.String("JWT_PUBLIC_KEY", "secrets/dev-public.pem")
 	}
-	logger := logging.New(env, "wallet", "0.1.0")
+	logger := logging.New(env, "wallet", version)
 	if err := l.Err(); err != nil {
 		logger.Error("invalid configuration", "err", err)
 		os.Exit(1)
+	}
+	if *runMigrate {
+		if err := db.MigrateService(dsn, "wallet"); err != nil {
+			logger.Error("wallet migration failed", "err", err)
+			os.Exit(1)
+		}
+		logger.Info("wallet migrations applied")
+		return
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"testing"
 	"time"
 
@@ -17,10 +18,17 @@ import (
 )
 
 func TestTokenBucketBurstAndRedisFailOpen(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test in -short mode")
+	}
 	ctx := context.Background()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 
-	rc, err := redisx.NewClient(ctx, "localhost:6379")
+	redisAddr := os.Getenv("TEST_REDIS_ADDR")
+	if redisAddr == "" {
+		redisAddr = "localhost:6379"
+	}
+	rc, err := redisx.NewClient(ctx, redisAddr)
 	if err != nil {
 		t.Skipf("redis unavailable: %v", err)
 	}

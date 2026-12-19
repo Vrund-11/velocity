@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -10,8 +12,10 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/vrundupadhyay/payments/db"
 	"github.com/vrundupadhyay/payments/internal/platform/authn"
 	"github.com/vrundupadhyay/payments/internal/platform/config"
+	"github.com/vrundupadhyay/payments/internal/platform/health"
 	"github.com/vrundupadhyay/payments/internal/platform/httpx"
 	"github.com/vrundupadhyay/payments/internal/platform/logging"
 	"github.com/vrundupadhyay/payments/internal/platform/natsx"
@@ -22,25 +26,48 @@ import (
 	"github.com/vrundupadhyay/payments/internal/wallet/walletclient"
 )
 
+var version = "dev"
+
 func main() {
+	healthcheck := flag.Bool("healthcheck", false, "probe local /readyz and exit")
+	runMigrate := flag.Bool("migrate", false, "apply embedded transfer migrations and exit")
+	flag.Parse()
+
 	l := config.New()
 	env := l.OneOf("APP_ENV", "dev", "dev", "prod")
 	addr := l.String("HTTP_ADDR", ":8083")
+	if *healthcheck {
+		if err := health.RunCheck(addr); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	otelEndpoint := l.String("OTEL_EXPORTER_OTLP_ENDPOINT", "")
 	walletGRPC := l.String("WALLET_GRPC_ADDR", "localhost:9081")
 	natsURL := l.String("NATS_URL", "nats://localhost:4222")
 	var dsn, pubKeySpec string
 	if env == "prod" {
 		dsn = l.Required("DB_DSN")
-		pubKeySpec = l.Required("JWT_PUBLIC_KEY")
+		if !*runMigrate {
+			pubKeySpec = l.Required("JWT_PUBLIC_KEY")
+		}
 	} else {
 		dsn = l.String("DB_DSN", "postgres://payments:payments@localhost:5433/transfer?sslmode=disable")
 		pubKeySpec = l.String("JWT_PUBLIC_KEY", "secrets/dev-public.pem")
 	}
-	logger := logging.New(env, "transfer", "0.1.0")
+	logger := logging.New(env, "transfer", version)
 	if err := l.Err(); err != nil {
 		logger.Error("invalid config", "err", err)
 		os.Exit(1)
+	}
+	if *runMigrate {
+		if err := db.MigrateService(dsn, "transfer"); err != nil {
+			logger.Error("transfer migration failed", "err", err)
+			os.Exit(1)
+		}
+		logger.Info("transfer migrations applied")
+		return
 	}
 
 	pubKey, err := authn.LoadPublicKey(pubKeySpec)
@@ -93,17 +120,10 @@ func main() {
 	worker := transfer.NewWorker(svc, walletclient.NewHoldClient(conn), logger)
 	go func() { _ = worker.Run(ctx) }()
 
+	hm := health.NewManager(health.DrainDelayFromEnv())
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
-		httpx.WriteJSON(w, http.StatusOK, map[string]string{"status": "ok"})
-	})
-	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
-		if err := pool.Ping(r.Context()); err != nil {
-			httpx.WriteJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "not ready"})
-			return
-		}
-		httpx.WriteJSON(w, http.StatusOK, map[string]string{"status": "ready"})
-	})
+	mux.HandleFunc("GET /healthz", hm.HealthzHandler())
+	mux.HandleFunc("GET /readyz", hm.ReadyzHandler(pool.Ping))
 	mux.Handle("GET /metrics", telemetry.MetricsHandler())
 	transfer.NewHandler(svc, verifier, logger).Register(mux)
 
@@ -130,7 +150,8 @@ func main() {
 	case <-ctx.Done():
 	}
 
-	logger.Info("transfer shutting down")
+	logger.Info("transfer draining before shutdown", "delay", hm.DrainDelay())
+	hm.WaitDrain()
 	shutCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if err := srv.Shutdown(shutCtx); err != nil {

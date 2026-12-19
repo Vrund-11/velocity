@@ -41,6 +41,9 @@ func TestFingerprintCanonicalJSON(t *testing.T) {
 }
 
 func TestIdempotencyStormReuseStaleLeaseAndRedisFailOpen(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test in -short mode")
+	}
 	ctx := context.Background()
 	pool, err := postgres.NewPool(ctx, testDSN(), 20)
 	if err != nil {
@@ -49,8 +52,12 @@ func TestIdempotencyStormReuseStaleLeaseAndRedisFailOpen(t *testing.T) {
 	defer pool.Close()
 
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	redisAddr := os.Getenv("TEST_REDIS_ADDR")
+	if redisAddr == "" {
+		redisAddr = "localhost:6379"
+	}
 	var cache *redisx.Cache
-	if rc, err := redisx.NewClient(ctx, "localhost:6379"); err == nil {
+	if rc, err := redisx.NewClient(ctx, redisAddr); err == nil {
 		defer func() { _ = rc.Close() }()
 		cache = redisx.NewIdempotencyCache(rc, logger, time.Hour)
 	}

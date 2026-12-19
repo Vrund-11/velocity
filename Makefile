@@ -6,13 +6,34 @@ PGPORT ?= 5433
 MIGRATIONS_DIR := db/$(SERVICE)/migrations
 DB_URL := postgres://payments:payments@localhost:$(PGPORT)/$(SERVICE)?sslmode=disable
 
-.PHONY: compose-up compose-down migrate-up migrate-down migrate-version migrate-new sqlc generate proto keys
+.PHONY: compose-up compose-down app-up app-down migrate-up migrate-down migrate-version migrate-new sqlc generate proto keys test test-integration test-race fuzz loadtest
 
 compose-up:
 	docker compose up -d --wait
 
 compose-down:
 	docker compose down
+
+app-up:
+	docker compose --profile app up -d --build --wait
+
+app-down:
+	docker compose --profile app down
+
+test:
+	go test -short -count=1 ./...
+
+test-integration:
+	go test -count=1 ./...
+
+test-race:
+	go test -race -count=1 ./...
+
+fuzz:
+	go test -fuzz=FuzzDecodeCursor -fuzztime=15s -run=^$ ./internal/wallet
+
+loadtest:
+	k6 run loadtest/transfers.js
 
 migrate-up:
 	migrate -path $(MIGRATIONS_DIR) -database "$(DB_URL)" up

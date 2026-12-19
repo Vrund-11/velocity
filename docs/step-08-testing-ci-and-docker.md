@@ -1,6 +1,6 @@
 # Step 8: Testcontainers, Fuzzing, k6 Load Tests, Distroless Docker & CI (Ep 15–16)
 
-**Interactive Companion:** Added in `../interactives/interview/` and `../interactives/position/` (`.md`) after Step 8 completes.
+**Interactive Companion:** [Step 8 Position](../interactives/position/step-08-testing-ci-and-docker.md) · [Step 8 Q&As](../interactives/interview/step-08-testing-ci-and-docker.md) · [Current Standing](../interactives/position/README.md)
 
 ## Goal
 Run integration tests against real throwaway containers via `testcontainers-go`, verify double-entry ledger invariants automatically (`checkBooks`), fuzz cursor decoding, ship ~20–50MB distroless container images under `docker compose --profile app`, and automate CI + k6 load tests.
